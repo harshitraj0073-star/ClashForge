@@ -1,0 +1,1066 @@
+"use client";
+
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Camera,
+  Check,
+  Copy,
+  Home,
+  RotateCcw,
+  Shield,
+  Swords,
+  Wifi,
+} from "lucide-react";
+import {
+  AiPracticeBot,
+  FIXED_DT_MS,
+  WEAPON_LIST,
+  applyWeaponSwap,
+  createFighter,
+  createMatchState,
+  isValidRoomCode,
+  normalizeRoomCode,
+  resetForNextRound,
+  startMatch,
+  stepMatch,
+} from "@clashforge/shared";
+import type {
+  CombatEvent,
+  Difficulty,
+  FighterState,
+  MatchPhase,
+  MatchState,
+  PlayerSlot,
+  RoomStateSnapshot,
+  WeaponId,
+} from "@clashforge/shared";
+import { DuelScene } from "@/components/DuelScene";
+import { MuteButton } from "@/components/hud/MuteButton";
+import { PerfBadge } from "@/components/hud/PerfBadge";
+import { ReconnectBanner } from "@/components/hud/ReconnectBanner";
+import type { ReconnectState } from "@/components/hud/ReconnectBanner";
+import { combatAudio } from "@/game/audio/combatAudio";
+import { InputManager } from "@/game/input/inputManager";
+import {
+  ClashforgeWsClient,
+  sampleInterpolatedFighter,
+} from "@/game/network/wsClient";
+import type { CameraMode } from "@/game/scene/DuelCamera";
+import type { CombatVfxEvent } from "@/game/scene/types";
+
+interface Callout {
+  id: number;
+  label: string;
+  colorClass: string;
+}
+
+interface HudSnapshot {
+  phase: MatchPhase;
+  roundNumber: number;
+  timerSec: number;
+  p0Hp: number;
+  p0Stamina: number;
+  p0Weapon: WeaponId;
+  p0Rounds: number;
+  p1Hp: number;
+  p1Stamina: number;
+  p1Weapon: WeaponId;
+  p1Rounds: number;
+  lastRoundWinnerId: string | null;
+  lastRoundReason: string | null;
+  matchWinnerId: string | null;
+}
+
+function initialHud(): HudSnapshot {
+  return {
+    phase: "LOBBY",
+    roundNumber: 1,
+    timerSec: 75,
+    p0Hp: 100,
+    p0Stamina: 100,
+    p0Weapon: "sword_shield",
+    p0Rounds: 0,
+    p1Hp: 100,
+    p1Stamina: 100,
+    p1Weapon: "war_hammer",
+    p1Rounds: 0,
+    lastRoundWinnerId: null,
+    lastRoundReason: null,
+    matchWinnerId: null,
+  };
+}
+
+function ArenaContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const modeParam = searchParams.get("mode");
+  const roomParam = searchParams.get("room");
+  const diffParam = (searchParams.get("difficulty") as Difficulty) || "medium";
+  const isBotMode = modeParam === "bot" || (!roomParam && modeParam !== "create");
+  const difficulty: Difficulty =
+    diffParam === "easy" || diffParam === "hard" ? diffParam : "medium";
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputMgrRef = useRef<InputManager | null>(null);
+
+  // Refs updated every frame without triggering React re-renders
+  const f0Ref = useRef<FighterState>(createFighter("human", 0, "sword_shield"));
+  const f1Ref = useRef<FighterState>(createFighter("bot", 1, "war_hammer"));
+  const hitStopRef = useRef<number>(0);
+  const shakeRef = useRef<number>(0);
+  const vfxEventsRef = useRef<CombatVfxEvent[]>([]);
+  const vfxSeqRef = useRef<number>(0);
+  const prevPhaseRef = useRef<MatchPhase>("LOBBY");
+  const prevCountdownSecRef = useRef<number>(-1);
+
+  // Local bot simulation state
+  const localMatchRef = useRef<MatchState>(
+    startMatch(createMatchState("human", "sword_shield", "bot", "war_hammer")),
+  );
+  const localAccumRef = useRef<number>(0);
+  const botRef = useRef<AiPracticeBot>(new AiPracticeBot(difficulty));
+  const onlineSendAccumRef = useRef<number>(0);
+
+  // Online client refs
+  const wsClientRef = useRef<ClashforgeWsClient | null>(null);
+  const mySlotRef = useRef<PlayerSlot>(0);
+  const myPlayerIdRef = useRef<string>("human");
+
+  // Discrete React UI state
+  const [hud, setHud] = useState<HudSnapshot>(initialHud);
+  const [roomCode, setRoomCode] = useState<string>(
+    roomParam ? normalizeRoomCode(roomParam) : "",
+  );
+  const [roomState, setRoomState] = useState<RoomStateSnapshot | null>(null);
+  const [myPlayerId, setMyPlayerId] = useState<string>("human");
+  const [mySlot, setMySlot] = useState<PlayerSlot>(0);
+  const [selectedWeapon, setSelectedWeapon] = useState<WeaponId>("sword_shield");
+  const [myReady, setMyReady] = useState(false);
+  const [connStatus, setConnStatus] = useState<"connecting" | "connected" | "disconnected">(
+    isBotMode ? "connected" : "connecting",
+  );
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [opponentOnline, setOpponentOnline] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [cameraMode, setCameraMode] = useState<CameraMode>("third_person");
+  const cameraModeRef = useRef<CameraMode>("third_person");
+  const [botWeaponMode, setBotWeaponMode] = useState<"match" | WeaponId>("match");
+  const [callout, setCallout] = useState<Callout | null>(null);
+
+  useEffect(() => {
+    cameraModeRef.current = cameraMode;
+  }, [cameraMode]);
+  const calloutSeqRef = useRef(0);
+
+  const triggerCombatFeedback = useCallback((event: CombatEvent) => {
+    const actor =
+      f0Ref.current.id === event.actorId
+        ? f0Ref.current
+        : f1Ref.current.id === event.actorId
+          ? f1Ref.current
+          : null;
+    const weapon = actor?.weapon ?? "sword_shield";
+    const isHeavy = event.attackKind === "heavy";
+    const facing = actor?.facing ?? 0;
+
+    if (event.type === "ATTACK_START") {
+      combatAudio.playSwing(weapon, isHeavy);
+    } else if (event.type === "HIT") {
+      combatAudio.playHit(weapon, isHeavy);
+    } else if (event.type === "BLOCKED") {
+      combatAudio.playBlock();
+    } else if (event.type === "PARRY") {
+      combatAudio.playParry();
+    } else if (event.type === "GUARD_BREAK") {
+      combatAudio.playGuardBreak();
+    } else if (event.type === "DODGE") {
+      combatAudio.playDodge();
+    } else if (event.type === "KO") {
+      combatAudio.playKo();
+    }
+
+    if (
+      event.type === "HIT" ||
+      event.type === "PARRY" ||
+      event.type === "BLOCKED" ||
+      event.type === "GUARD_BREAK" ||
+      event.type === "DODGE"
+    ) {
+      vfxSeqRef.current += 1;
+      vfxEventsRef.current.push({
+        id: vfxSeqRef.current,
+        type: event.type,
+        weapon,
+        x: event.x,
+        y: 1.0,
+        z: event.z,
+        dirX: Math.cos(facing),
+        dirZ: Math.sin(facing),
+        isHeavy,
+        createdAtMs: performance.now(),
+      });
+      if (vfxEventsRef.current.length > 48) {
+        vfxEventsRef.current.shift();
+      }
+    }
+
+    if (event.type === "PARRY") {
+      hitStopRef.current = 0.068;
+      shakeRef.current = 0.85;
+      calloutSeqRef.current += 1;
+      setCallout({
+        id: calloutSeqRef.current,
+        label: "PARRY!",
+        colorClass: "text-cyan-300 drop-shadow-[0_0_16px_rgba(34,211,238,0.8)]",
+      });
+    } else if (event.type === "GUARD_BREAK") {
+      hitStopRef.current = 0.072;
+      shakeRef.current = 1.1;
+      calloutSeqRef.current += 1;
+      setCallout({
+        id: calloutSeqRef.current,
+        label: "GUARD BREAK!",
+        colorClass: "text-amber-400 drop-shadow-[0_0_18px_rgba(245,158,11,0.85)]",
+      });
+    } else if (event.type === "HIT") {
+      hitStopRef.current = isHeavy ? 0.06 : 0.042;
+      shakeRef.current = isHeavy ? 0.72 : 0.38;
+    } else if (event.type === "BLOCKED") {
+      shakeRef.current = 0.22;
+      calloutSeqRef.current += 1;
+      setCallout({
+        id: calloutSeqRef.current,
+        label: "BLOCKED",
+        colorClass: "text-slate-200",
+      });
+    } else if (event.type === "KO") {
+      hitStopRef.current = 0.09;
+      shakeRef.current = 1.25;
+      calloutSeqRef.current += 1;
+      setCallout({
+        id: calloutSeqRef.current,
+        label: "K.O.",
+        colorClass: "text-rose-400 drop-shadow-[0_0_22px_rgba(251,113,133,0.9)]",
+      });
+    }
+  }, []);
+
+  const syncHudFromMatch = useCallback((m: MatchState) => {
+    const f0 = m.fighters[0];
+    const f1 = m.fighters[1];
+    const next: HudSnapshot = {
+      phase: m.phase,
+      roundNumber: m.roundNumber,
+      timerSec: Math.ceil(m.phaseTimerMs / 1000),
+      p0Hp: Math.round(f0.hp),
+      p0Stamina: Math.round(f0.stamina),
+      p0Weapon: f0.weapon,
+      p0Rounds: f0.roundsWon,
+      p1Hp: Math.round(f1.hp),
+      p1Stamina: Math.round(f1.stamina),
+      p1Weapon: f1.weapon,
+      p1Rounds: f1.roundsWon,
+      lastRoundWinnerId: m.lastRoundWinnerId,
+      lastRoundReason: m.lastRoundReason,
+      matchWinnerId: m.matchWinnerId,
+    };
+    setHud((prev) =>
+      prev.phase === next.phase &&
+      prev.roundNumber === next.roundNumber &&
+      prev.timerSec === next.timerSec &&
+      prev.p0Hp === next.p0Hp &&
+      prev.p0Stamina === next.p0Stamina &&
+      prev.p0Weapon === next.p0Weapon &&
+      prev.p0Rounds === next.p0Rounds &&
+      prev.p1Hp === next.p1Hp &&
+      prev.p1Stamina === next.p1Stamina &&
+      prev.p1Weapon === next.p1Weapon &&
+      prev.p1Rounds === next.p1Rounds &&
+      prev.lastRoundWinnerId === next.lastRoundWinnerId &&
+      prev.matchWinnerId === next.matchWinnerId
+        ? prev
+        : next,
+    );
+  }, []);
+
+  // InputManager & audio unlock lifecycle
+  useEffect(() => {
+    setMuted(combatAudio.isMuted());
+    const mgr = new InputManager({ target: containerRef.current });
+    mgr.attach();
+    inputMgrRef.current = mgr;
+
+    const unlockAudio = () => {
+      combatAudio.unlock();
+    };
+    const onKeyCamera = (e: KeyboardEvent) => {
+      if (e.code === "KeyC" && !e.repeat) {
+        setCameraMode((prev) => (prev === "third_person" ? "classic" : "third_person"));
+      }
+    };
+    window.addEventListener("pointerdown", unlockAudio, { once: true });
+    window.addEventListener("keydown", unlockAudio, { once: true });
+    window.addEventListener("keydown", onKeyCamera);
+
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+      window.removeEventListener("keydown", onKeyCamera);
+      mgr.dispose();
+      inputMgrRef.current = null;
+    };
+  }, []);
+
+  // Countdown tick & GO audio cues
+  useEffect(() => {
+    if (hud.phase === "COUNTDOWN") {
+      const sec = Math.max(1, hud.timerSec);
+      if (sec !== prevCountdownSecRef.current) {
+        prevCountdownSecRef.current = sec;
+        combatAudio.playCountdownTick(sec);
+      }
+    } else {
+      if (prevPhaseRef.current === "COUNTDOWN" && hud.phase === "ACTIVE") {
+        combatAudio.playCountdownTick("GO");
+      }
+      prevCountdownSecRef.current = -1;
+    }
+    prevPhaseRef.current = hud.phase;
+  }, [hud.phase, hud.timerSec]);
+
+  // Bot mode initialization
+  useEffect(() => {
+    if (!isBotMode) return;
+    botRef.current = new AiPracticeBot(difficulty);
+    const botWeapon: WeaponId = "war_hammer";
+    const fresh = startMatch(createMatchState("human", selectedWeapon, "bot", botWeapon));
+    localMatchRef.current = fresh;
+    f0Ref.current = fresh.fighters[0];
+    f1Ref.current = fresh.fighters[1];
+    mySlotRef.current = 0;
+    myPlayerIdRef.current = "human";
+    setMySlot(0);
+    setMyPlayerId("human");
+    setConnStatus("connected");
+    syncHudFromMatch(fresh);
+    // Intentionally start fresh only when mode/difficulty changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBotMode, difficulty]);
+
+  // Online mode WebSocket lifecycle
+  useEffect(() => {
+    if (isBotMode) return;
+
+    const client = new ClashforgeWsClient({
+      onStatus: (s) => setConnStatus(s),
+      onRoomCreated: (msg) => {
+        setRoomCode(msg.roomCode);
+        setRoomState(msg.room);
+        setMyPlayerId(msg.playerId);
+        setMySlot(msg.slot);
+        myPlayerIdRef.current = msg.playerId;
+        mySlotRef.current = msg.slot;
+        setErrorMsg(null);
+        router.replace(`/arena?room=${msg.roomCode}`);
+      },
+      onRoomJoined: (msg) => {
+        setRoomCode(msg.roomCode);
+        setRoomState(msg.room);
+        setMyPlayerId(msg.playerId);
+        setMySlot(msg.slot);
+        myPlayerIdRef.current = msg.playerId;
+        mySlotRef.current = msg.slot;
+        setErrorMsg(null);
+      },
+      onRoomState: (room) => {
+        setRoomState(room);
+        const me = room.players.find((p) => p.id === myPlayerIdRef.current);
+        if (me) {
+          setMyReady(me.ready);
+          setSelectedWeapon(me.weapon);
+        }
+      },
+      onSnapshot: (snap) => {
+        const myIdx = mySlotRef.current;
+        const otherIdx: PlayerSlot = myIdx === 0 ? 1 : 0;
+        const predicted = client.getLocalPredictedPose();
+        const localAuth = snap.fighters[myIdx];
+        const localMerged: FighterState = predicted
+          ? { ...localAuth, x: predicted.x, z: predicted.z, facing: predicted.facing }
+          : localAuth;
+        if (myIdx === 0) {
+          f0Ref.current = localMerged;
+        } else {
+          f1Ref.current = localMerged;
+        }
+        const interpOther = sampleInterpolatedFighter(client.snapshotBuffer, otherIdx, 70);
+        if (interpOther) {
+          if (otherIdx === 0) f0Ref.current = interpOther;
+          else f1Ref.current = interpOther;
+        } else {
+          if (otherIdx === 0) f0Ref.current = snap.fighters[0];
+          else f1Ref.current = snap.fighters[1];
+        }
+
+        const mLike: MatchState = {
+          phase: snap.phase,
+          tick: snap.tick,
+          roundNumber: snap.roundNumber,
+          phaseTimerMs: snap.phaseTimerMs,
+          fighters: snap.fighters,
+          lastRoundWinnerId: snap.lastRoundWinnerId,
+          lastRoundReason: snap.lastRoundReason,
+          matchWinnerId: snap.matchWinnerId,
+          nextEventId: 0,
+          betweenRoundReady: snap.betweenRoundReady,
+        };
+        syncHudFromMatch(mLike);
+      },
+      onCombatEvent: (msg) => {
+        triggerCombatFeedback(msg.event);
+      },
+      onRoundStart: () => {
+        setMyReady(false);
+      },
+      onRoundEnd: () => {
+        setMyReady(false);
+      },
+      onMatchEnd: () => {
+        setMyReady(false);
+      },
+      onLatency: (ms) => setLatencyMs(ms),
+      onError: (_code, message) => setErrorMsg(message),
+      onOpponentConnection: (connected) => setOpponentOnline(connected),
+    });
+
+    wsClientRef.current = client;
+    client.connect(() => {
+      if (modeParam === "create" && !roomParam) {
+        client.createRoom("sword_shield");
+      } else if (roomParam) {
+        const normalized = normalizeRoomCode(roomParam);
+        if (isValidRoomCode(normalized)) {
+          client.joinRoom(normalized, "war_hammer");
+        } else {
+          setErrorMsg("Invalid room code in URL.");
+        }
+      }
+    });
+
+    return () => {
+      client.disconnect();
+      wsClientRef.current = null;
+    };
+  }, [isBotMode, modeParam, roomParam, router, syncHudFromMatch, triggerCombatFeedback]);
+
+  // Per-frame loop callback (runs inside R3F useFrame — zero React state spam)
+  const handleSceneFrame = useCallback(
+    (deltaSec: number) => {
+      const mgr = inputMgrRef.current;
+      if (!mgr) return;
+
+      const toWorldInput = (raw: ReturnType<InputManager["sample"]>) => {
+        if (cameraModeRef.current !== "third_person") return raw;
+        if (Math.hypot(raw.moveX, raw.moveZ) < 1e-4) return raw;
+        const local = mySlotRef.current === 0 ? f0Ref.current : f1Ref.current;
+        const opp = mySlotRef.current === 0 ? f1Ref.current : f0Ref.current;
+        let fwdX = opp.x - local.x;
+        let fwdZ = opp.z - local.z;
+        const len = Math.hypot(fwdX, fwdZ);
+        if (len > 0.05) {
+          fwdX /= len;
+          fwdZ /= len;
+        } else {
+          fwdX = Math.cos(local.facing);
+          fwdZ = Math.sin(local.facing);
+        }
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+        const rawForward = -raw.moveZ;
+        const rawRight = raw.moveX;
+        let worldMoveX = fwdX * rawForward + rightX * rawRight;
+        let worldMoveZ = fwdZ * rawForward + rightZ * rawRight;
+        const wLen = Math.hypot(worldMoveX, worldMoveZ);
+        if (wLen > 1) {
+          worldMoveX /= wLen;
+          worldMoveZ /= wLen;
+        }
+        return { ...raw, moveX: worldMoveX, moveZ: worldMoveZ };
+      };
+
+      if (isBotMode) {
+        localAccumRef.current += deltaSec * 1000;
+        let steps = 0;
+        while (localAccumRef.current >= FIXED_DT_MS && steps < 4) {
+          localAccumRef.current -= FIXED_DT_MS;
+          steps += 1;
+          const humanInput = toWorldInput(mgr.sample());
+          const botInput = botRef.current.computeInput(localMatchRef.current, "bot", FIXED_DT_MS);
+          const result = stepMatch(
+            localMatchRef.current,
+            { human: humanInput, bot: botInput },
+            FIXED_DT_MS,
+          );
+          localMatchRef.current = result.nextState;
+          for (const ev of result.events) {
+            triggerCombatFeedback(ev);
+          }
+        }
+        f0Ref.current = localMatchRef.current.fighters[0];
+        f1Ref.current = localMatchRef.current.fighters[1];
+        syncHudFromMatch(localMatchRef.current);
+      } else {
+        const client = wsClientRef.current;
+        if (!client) return;
+        onlineSendAccumRef.current += deltaSec * 1000;
+        if (onlineSendAccumRef.current >= FIXED_DT_MS) {
+          onlineSendAccumRef.current -= FIXED_DT_MS;
+          const input = toWorldInput(mgr.sample());
+          const predicted = client.recordAndStepPrediction(input, FIXED_DT_MS);
+          if (predicted) {
+            const localRef = mySlotRef.current === 0 ? f0Ref.current : f1Ref.current;
+            localRef.x = predicted.x;
+            localRef.z = predicted.z;
+            localRef.facing = predicted.facing;
+          }
+          client.sendInput(input);
+        }
+        // Keep remote fighter smoothly interpolated between 30 Hz snapshots
+        const otherIdx: PlayerSlot = mySlotRef.current === 0 ? 1 : 0;
+        const interp = sampleInterpolatedFighter(client.snapshotBuffer, otherIdx, 70);
+        if (interp) {
+          if (otherIdx === 0) f0Ref.current = interp;
+          else f1Ref.current = interp;
+        }
+      }
+    },
+    [isBotMode, syncHudFromMatch, triggerCombatFeedback],
+  );
+
+  const resolveBotWeapon = (humanWeapon: WeaponId, mode: "match" | WeaponId): WeaponId =>
+    mode === "match" ? humanWeapon : mode;
+
+  const handleSelectWeapon = (weapon: WeaponId) => {
+    setSelectedWeapon(weapon);
+    if (isBotMode) {
+      let next = applyWeaponSwap(localMatchRef.current, "human", weapon);
+      next = applyWeaponSwap(next, "bot", resolveBotWeapon(weapon, botWeaponMode));
+      localMatchRef.current = next;
+      f0Ref.current = next.fighters[0];
+      f1Ref.current = next.fighters[1];
+      syncHudFromMatch(next);
+    } else {
+      wsClientRef.current?.selectWeapon(weapon);
+    }
+  };
+
+  const handleSelectBotWeaponMode = (mode: "match" | WeaponId) => {
+    setBotWeaponMode(mode);
+    if (isBotMode) {
+      const next = applyWeaponSwap(
+        localMatchRef.current,
+        "bot",
+        resolveBotWeapon(selectedWeapon, mode),
+      );
+      localMatchRef.current = next;
+      f1Ref.current = next.fighters[1];
+      syncHudFromMatch(next);
+    }
+  };
+
+  const handleToggleReady = () => {
+    const next = !myReady;
+    setMyReady(next);
+    wsClientRef.current?.setReady(next);
+  };
+
+  const handleRematch = () => {
+    if (isBotMode) {
+      botRef.current.reset();
+      const fresh = startMatch(
+        createMatchState("human", selectedWeapon, "bot", resolveBotWeapon(selectedWeapon, botWeaponMode)),
+      );
+      localMatchRef.current = fresh;
+      f0Ref.current = fresh.fighters[0];
+      f1Ref.current = fresh.fighters[1];
+      syncHudFromMatch(fresh);
+    } else {
+      wsClientRef.current?.requestRematch();
+    }
+  };
+
+  const handleNextRoundBot = () => {
+    const next = resetForNextRound(
+      localMatchRef.current,
+      localMatchRef.current.roundNumber + 1,
+      false,
+    );
+    localMatchRef.current = next;
+    botRef.current.reset();
+    f0Ref.current = next.fighters[0];
+    f1Ref.current = next.fighters[1];
+    syncHudFromMatch(next);
+  };
+
+  const handleCopyInvite = async () => {
+    if (!roomCode) return;
+    const url = `${window.location.origin}/?room=${roomCode}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard may be blocked in insecure contexts.
+    }
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    combatAudio.setMuted(next);
+  };
+
+  const reconnectState: ReconnectState =
+    connStatus === "connecting"
+      ? "CONNECTING"
+      : connStatus === "disconnected"
+        ? (wsClientRef.current?.getReconnectAttempt() ?? 0) > 1
+          ? "DISCONNECTED"
+          : "RECONNECTING"
+        : !opponentOnline && hud.phase !== "LOBBY"
+          ? "OPPONENT_DISCONNECTED"
+          : "CONNECTED";
+
+  const opponentPlayer = roomState?.players.find((p) => p.id !== myPlayerId) ?? null;
+  const didWinMatch = hud.matchWinnerId === myPlayerId;
+  const didWinRound = hud.lastRoundWinnerId === myPlayerId;
+
+  return (
+    <div
+      ref={containerRef}
+      onContextMenu={(e) => e.preventDefault()}
+      className="relative h-screen w-screen overflow-hidden bg-[#c7d8e8]"
+    >
+      {/* 3D Sunlit Medieval Arena Canvas */}
+      <DuelScene
+        f0Ref={f0Ref}
+        f1Ref={f1Ref}
+        hitStopRef={hitStopRef}
+        shakeRef={shakeRef}
+        vfxEventsRef={vfxEventsRef}
+        localSlot={mySlot}
+        cameraMode={cameraMode}
+        onFrame={handleSceneFrame}
+      />
+
+      {/* Top HUD Bar */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-4 pt-4 sm:px-8">
+        <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-start gap-3">
+          {/* Player 1 (Royal Cobalt) */}
+          <div className="flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
+            <div className="flex items-center justify-between text-xs font-bold tracking-wider">
+              <span className="text-sky-400">
+                P1 {mySlot === 0 ? "(YOU)" : ""} · {hud.p0Weapon === "sword_shield" ? "SWORD" : "HAMMER"}
+              </span>
+              <span className="font-mono text-slate-100">{hud.p0Hp} HP</span>
+            </div>
+            <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-slate-700">
+              <div
+                className="h-full bg-gradient-to-r from-[#0284c7] to-sky-400 transition-[width] duration-75"
+                style={{ width: `${Math.max(0, Math.min(100, hud.p0Hp))}%` }}
+              />
+            </div>
+            <div className="h-2 w-4/5 overflow-hidden rounded-full bg-slate-900/80">
+              <div
+                className="h-full bg-emerald-400/90 transition-[width] duration-75"
+                style={{ width: `${Math.max(0, Math.min(100, hud.p0Stamina))}%` }}
+              />
+            </div>
+            <div className="mt-0.5 flex gap-1.5">
+              {[0, 1].map((pip) => (
+                <span
+                  key={pip}
+                  className={`h-2.5 w-6 rounded-sm ${
+                    hud.p0Rounds > pip ? "bg-[#0284c7]" : "bg-slate-800 ring-1 ring-slate-700"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Center Round Timer */}
+          <div className="flex flex-col items-center rounded-xl border border-slate-700/80 bg-slate-950/85 px-4 py-1.5 backdrop-blur">
+            <span className="text-[10px] font-bold tracking-[0.22em] text-slate-400 uppercase">
+              Round {hud.roundNumber}
+            </span>
+            <span className="font-mono text-2xl font-black leading-none text-white">
+              {hud.phase === "COUNTDOWN"
+                ? Math.max(1, hud.timerSec)
+                : String(hud.timerSec).padStart(2, "0")}
+            </span>
+          </div>
+
+          {/* Player 2 (Burnt Amber) */}
+          <div className="flex flex-col items-end gap-1 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
+            <div className="flex w-full items-center justify-between text-xs font-bold tracking-wider">
+              <span className="font-mono text-slate-100">{hud.p1Hp} HP</span>
+              <span className="text-amber-400">
+                {hud.p1Weapon === "sword_shield" ? "SWORD" : "HAMMER"} ·{" "}
+                {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${mySlot === 1 ? "(YOU)" : ""}`}
+              </span>
+            </div>
+            <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-slate-700">
+              <div
+                className="ml-auto h-full bg-gradient-to-l from-[#d97706] to-amber-400 transition-[width] duration-75"
+                style={{ width: `${Math.max(0, Math.min(100, hud.p1Hp))}%` }}
+              />
+            </div>
+            <div className="h-2 w-4/5 overflow-hidden rounded-full bg-slate-900/80">
+              <div
+                className="ml-auto h-full bg-amber-200/85 transition-[width] duration-75"
+                style={{ width: `${Math.max(0, Math.min(100, hud.p1Stamina))}%` }}
+              />
+            </div>
+            <div className="mt-0.5 flex gap-1.5">
+              {[0, 1].map((pip) => (
+                <span
+                  key={pip}
+                  className={`h-2.5 w-6 rounded-sm ${
+                    hud.p1Rounds > pip ? "bg-[#d97706]" : "bg-slate-800 ring-1 ring-slate-700"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Top-left / top-right utility pills */}
+      <div className="absolute left-4 top-24 z-20 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            wsClientRef.current?.leaveRoom();
+            router.push("/");
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white"
+        >
+          <Home className="h-3.5 w-3.5" /> Exit
+        </button>
+        <MuteButton muted={muted} onToggle={toggleMute} />
+        <button
+          type="button"
+          onClick={() =>
+            setCameraMode((prev) => (prev === "third_person" ? "classic" : "third_person"))
+          }
+          title="Toggle camera angle (C)"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white"
+        >
+          <Camera className="h-3.5 w-3.5" />{" "}
+          {cameraMode === "third_person" ? "Third-Person" : "3/4 Arena"}
+        </button>
+      </div>
+
+      <div className="absolute right-4 top-24 z-20 flex items-center gap-2">
+        {!isBotMode && (
+          <div className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-mono text-slate-300">
+            <Wifi
+              className={`h-3.5 w-3.5 ${
+                connStatus === "connected" ? "text-emerald-400" : "text-rose-400"
+              }`}
+            />
+            {roomCode && <span className="text-white">{roomCode}</span>}
+          </div>
+        )}
+        <PerfBadge pingMs={isBotMode ? null : latencyMs} />
+      </div>
+
+      {/* Floating Combat Callout */}
+      {callout && (
+        <div
+          key={callout.id}
+          className={`callout-pop pointer-events-none absolute left-1/2 top-1/3 z-30 text-4xl font-black tracking-[0.14em] uppercase ${callout.colorClass}`}
+        >
+          {callout.label}
+        </div>
+      )}
+
+      {/* Countdown Banner */}
+      {hud.phase === "COUNTDOWN" && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <div className="rounded-3xl border border-slate-700/60 bg-slate-950/70 px-10 py-6 text-center backdrop-blur">
+            <p className="text-xs font-bold tracking-[0.3em] text-cyan-400 uppercase">
+              Round {hud.roundNumber}
+            </p>
+            <p className="mt-1 font-mono text-7xl font-black text-white">
+              {Math.max(1, hud.timerSec)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Reconnect / Disconnect Banner */}
+      {!isBotMode && (
+        <ReconnectBanner
+          status={reconnectState}
+          attempt={wsClientRef.current?.getReconnectAttempt() ?? 1}
+          onReturnToLobby={() => {
+            wsClientRef.current?.leaveRoom();
+            router.push("/");
+          }}
+        />
+      )}
+
+      {/* Online Pre-Match Lobby Overlay */}
+      {!isBotMode && hud.phase === "LOBBY" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#06090f]/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-slate-950/95 p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold tracking-[0.22em] text-cyan-400 uppercase">
+                  Private Duel Lobby
+                </p>
+                <h2 className="mt-1 font-mono text-3xl font-black tracking-[0.2em] text-white">
+                  {roomCode || "······"}
+                </h2>
+              </div>
+              {roomCode && (
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-300 transition hover:bg-cyan-500/20"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? "Copied!" : "Copy Invite Link"}
+                </button>
+              )}
+            </div>
+
+            {errorMsg && (
+              <div className="mt-4 rounded-xl border border-rose-500/50 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200">
+                {errorMsg}
+              </div>
+            )}
+
+            {/* Weapon Selector */}
+            <div className="mt-6">
+              <p className="mb-2 text-xs font-bold tracking-wider text-slate-400 uppercase">
+                Choose Your Weapon
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {WEAPON_LIST.map((w) => {
+                  const active = selectedWeapon === w.id;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => handleSelectWeapon(w.id)}
+                      className={`rounded-xl border p-3.5 text-left transition ${
+                        active
+                          ? "border-cyan-400 bg-cyan-500/10"
+                          : "border-slate-700 bg-slate-900/70 hover:border-slate-500"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-sm font-bold text-white">
+                        {w.id === "sword_shield" ? (
+                          <Swords className="h-4 w-4 text-cyan-400" />
+                        ) : (
+                          <Shield className="h-4 w-4 text-amber-400" />
+                        )}
+                        {w.name}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">{w.tagline}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Opponent status */}
+            <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
+              <span className="text-slate-400">Opponent</span>
+              {opponentPlayer ? (
+                <span className="font-semibold text-emerald-400">
+                  Joined · {opponentPlayer.weapon === "sword_shield" ? "Sword & Shield" : "War Hammer"} ·{" "}
+                  {opponentPlayer.ready ? "READY" : "Selecting"}
+                </span>
+              ) : (
+                <span className="text-amber-300">Waiting for friend to open invite link...</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleReady}
+              disabled={connStatus !== "connected"}
+              className={`mt-5 w-full rounded-xl py-3 text-sm font-black tracking-[0.15em] uppercase transition ${
+                myReady
+                  ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                  : "bg-cyan-400 text-slate-950 hover:bg-cyan-300"
+              } disabled:opacity-50`}
+            >
+              {myReady ? "READY ✓ (Click to Cancel)" : "READY FOR DUEL"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Between-Round Overlay (allows weapon swap) */}
+      {hud.phase === "ROUND_END" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#06090f]/60 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-950/95 p-6 text-center shadow-2xl">
+            <p className="text-xs font-bold tracking-[0.25em] text-slate-400 uppercase">
+              Round {hud.roundNumber} Complete · {hud.lastRoundReason}
+            </p>
+            <h2
+              className={`mt-1 text-3xl font-black tracking-wide ${
+                hud.lastRoundWinnerId === null
+                  ? "text-slate-200"
+                  : didWinRound
+                    ? "text-cyan-400"
+                    : "text-amber-400"
+              }`}
+            >
+              {hud.lastRoundWinnerId === null
+                ? "DRAW"
+                : didWinRound
+                  ? "ROUND VICTORY"
+                  : "ROUND LOST"}
+            </h2>
+
+            <p className="mt-4 text-xs text-slate-400 uppercase tracking-wider">
+              Swap Weapon Before Next Round
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {WEAPON_LIST.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => handleSelectWeapon(w.id)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    selectedWeapon === w.id
+                      ? "border-cyan-400 bg-cyan-500/15 text-white"
+                      : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {w.name}
+                </button>
+              ))}
+            </div>
+
+            {isBotMode && (
+              <div className="mt-3">
+                <p className="text-[11px] text-slate-400 uppercase tracking-wider">
+                  Bot Weapon
+                </p>
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "match", label: "Match Mine" },
+                      { id: "sword_shield", label: "Sword" },
+                      { id: "war_hammer", label: "Hammer" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectBotWeaponMode(opt.id)}
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                        botWeaponMode === opt.id
+                          ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                          : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isBotMode ? (
+              <button
+                type="button"
+                onClick={handleNextRoundBot}
+                className="mt-4 w-full rounded-xl bg-cyan-400 py-2.5 text-sm font-black tracking-wider text-slate-950 hover:bg-cyan-300"
+              >
+                NEXT ROUND ({Math.max(1, hud.timerSec)}s)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleToggleReady}
+                className="mt-4 w-full rounded-xl bg-cyan-400 py-2.5 text-sm font-black tracking-wider text-slate-950 hover:bg-cyan-300"
+              >
+                {myReady ? "WAITING FOR OPPONENT..." : `READY (${Math.max(1, hud.timerSec)}s)`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Match End Overlay */}
+      {hud.phase === "MATCH_END" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#06090f]/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-950/95 p-7 text-center shadow-2xl">
+            <p className="text-xs font-bold tracking-[0.28em] text-slate-400 uppercase">
+              Best of 3 Complete
+            </p>
+            <h2
+              className={`mt-2 text-4xl font-black tracking-wider ${
+                didWinMatch ? "text-cyan-400" : "text-amber-400"
+              }`}
+            >
+              {didWinMatch ? "VICTORY" : "DEFEAT"}
+            </h2>
+            <p className="mt-2 font-mono text-lg text-slate-300">
+              {hud.p0Rounds} — {hud.p1Rounds}
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleRematch}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 text-sm font-black tracking-wider text-slate-950 transition hover:bg-cyan-300"
+              >
+                <RotateCcw className="h-4 w-4" /> INSTANT REMATCH
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  wsClientRef.current?.leaveRoom();
+                  router.push("/");
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-sm font-semibold text-slate-300 hover:text-white"
+              >
+                Back to Lobby
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Keyboard-First Control Strip */}
+      <footer className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-slate-700/90 bg-slate-950/85 px-5 py-1.5 font-mono text-[11px] text-slate-300 shadow-lg backdrop-blur-md">
+          <span><strong className="text-white">WASD</strong> Move</span>
+          <span><strong className="text-white">J</strong> Light</span>
+          <span><strong className="text-white">K</strong> Heavy</span>
+          <span><strong className="text-sky-400">Space</strong> Block/Parry</span>
+          <span><strong className="text-white">Shift</strong> Dodge</span>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default function ArenaPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#06090f]" />}>
+      <ArenaContent />
+    </Suspense>
+  );
+}

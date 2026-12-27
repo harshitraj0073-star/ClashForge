@@ -1,0 +1,19 @@
+{
+  "name": "clashforge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Zero-login instant-link 1v1 3D weapon arena duel browser game",
+  "packageManager": "pnpm@12.3.4",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @clashforge/server --filter @clashforge/web dev",
+    "dev:server": "pnpm --filter @clashforge/server dev",
+    "dev:web": "pnpm --filter @clashforge/web dev",
+    "build": "pnpm --filter @clashforge/shared build && pnpm --filter @clashforge/server build && pnpm --filter @clashforge/web build",
+    "test": "pnpm --filter @clashforge/shared test && pnpm --filter @clashforge/server test",
+    "typecheck": "pnpm --filter @clashforge/shared typecheck && pnpm --filter @clashforge/server typecheck && pnpm --filter @clashforge/web typecheck",
+    "lint": "pnpm --filter @clashforge/web lint"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
