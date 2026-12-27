@@ -3,15 +3,15 @@
 @tailwind utilities;
 
 :root {
-  --bg-obsidian: #06090f;
-  --accent-cyan: #22d3ee;
-  --accent-amber: #f59e0b;
+  --bg-sunlit: #c7d8e8;
+  --accent-cobalt: #0284c7;
+  --accent-amber: #d97706;
 }
 
 html,
 body {
-  background-color: var(--bg-obsidian);
-  color: #f8fafc;
+  background-color: var(--bg-sunlit);
+  color: #1c1917;
   overflow-x: clip;
   margin: 0;
   padding: 0;

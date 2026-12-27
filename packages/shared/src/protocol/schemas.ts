@@ -3,7 +3,7 @@ import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../constants/roomCode.js";
 
 const roomCodeRegex = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 
-export const WeaponIdSchema = z.enum(["sword_shield", "war_hammer"]);
+export const WeaponIdSchema = z.enum(["sword_shield", "war_hammer", "iron_gauntlets"]);
 export const AttackKindSchema = z.enum(["light", "heavy"]);
 export const MatchPhaseSchema = z.enum([
   "LOBBY",

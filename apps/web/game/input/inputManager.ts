@@ -1,7 +1,14 @@
 import type { PlayerInput } from "@clashforge/shared";
+import {
+  DEFAULT_SETTINGS,
+  matchesKeybind,
+} from "@/lib/settingsStore";
+import type { KeybindSettings } from "@/lib/settingsStore";
 
 export interface InputManagerOptions {
   target: HTMLElement | null;
+  getKeybinds?: () => KeybindSettings;
+  isPaused?: () => boolean;
 }
 
 /**
@@ -16,9 +23,13 @@ export class InputManager {
   private pendingDodge = false;
   private seq = 0;
   private readonly target: HTMLElement | null;
+  private readonly getKeybinds: () => KeybindSettings;
+  private readonly isPaused: () => boolean;
 
   constructor(options: InputManagerOptions) {
     this.target = options.target;
+    this.getKeybinds = options.getKeybinds ?? (() => DEFAULT_SETTINGS.keybinds);
+    this.isPaused = options.isPaused ?? (() => false);
   }
 
   public attach(): void {
@@ -50,6 +61,19 @@ export class InputManager {
 
   public sample(): PlayerInput {
     this.seq += 1;
+    if (this.isPaused()) {
+      this.resetInputs();
+      return {
+        seq: this.seq,
+        moveX: 0,
+        moveZ: 0,
+        attackLight: false,
+        attackHeavy: false,
+        blockHeld: false,
+        dodge: false,
+      };
+    }
+
     let moveX = 0;
     let moveZ = 0;
     if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveX -= 1;
@@ -63,13 +87,18 @@ export class InputManager {
       moveZ /= len;
     }
 
+    const binds = this.getKeybinds();
+    const blockDown =
+      this.blockHeld ||
+      Array.from(this.keys).some((code) => matchesKeybind(code, binds.block));
+
     const input: PlayerInput = {
       seq: this.seq,
       moveX,
       moveZ,
       attackLight: this.pendingLight,
       attackHeavy: this.pendingHeavy,
-      blockHeld: this.blockHeld || this.keys.has("Space"),
+      blockHeld: blockDown,
       dodge: this.pendingDodge,
     };
 
@@ -82,8 +111,12 @@ export class InputManager {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (this.isPaused()) return;
+    const binds = this.getKeybinds();
+
     if (
       e.code === "Space" ||
+      matchesKeybind(e.code, binds.block) ||
       e.code === "ArrowUp" ||
       e.code === "ArrowDown" ||
       e.code === "ArrowLeft" ||
@@ -92,29 +125,31 @@ export class InputManager {
       e.preventDefault();
     }
 
-    if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+    if (matchesKeybind(e.code, binds.dodge)) {
       if (!e.repeat) this.pendingDodge = true;
     }
-    if (e.code === "Space") {
+    if (matchesKeybind(e.code, binds.block)) {
       this.blockHeld = true;
     }
-    if (e.code === "KeyJ" && !e.repeat) {
+    if (matchesKeybind(e.code, binds.light) && !e.repeat) {
       this.pendingLight = true;
     }
-    if (e.code === "KeyK" && !e.repeat) {
+    if (matchesKeybind(e.code, binds.heavy) && !e.repeat) {
       this.pendingHeavy = true;
     }
     this.keys.add(e.code);
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    if (e.code === "Space") {
+    const binds = this.getKeybinds();
+    if (matchesKeybind(e.code, binds.block)) {
       this.blockHeld = false;
     }
     this.keys.delete(e.code);
   };
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (this.isPaused()) return;
     if (e.button === 0) {
       this.pendingLight = true;
     } else if (e.button === 2) {

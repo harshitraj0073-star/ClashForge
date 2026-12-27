@@ -6,10 +6,12 @@ import { Environment, Lightformer, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import type { InstancedMesh, Mesh } from "three";
 import { ARENA_RADIUS } from "@clashforge/shared";
+import type { ShadowQuality } from "@/lib/settingsStore";
 
 export interface ArenaEnvironmentProps {
   /** Radius in meters; sourced from @clashforge/shared (8.0m). */
   radius?: number;
+  shadowQuality?: ShadowQuality;
 }
 
 const ARENA_MODEL_URL = "/models/arena.glb";
@@ -186,7 +188,14 @@ function BlenderArenaMesh({ radius }: { radius: number }) {
  * Sunlit golden-hour medieval sandstone colosseum loaded from Blender arena.glb,
  * with Suspense + ErrorBoundary fallback to a matching sandstone greybox deck.
  */
-export function ArenaEnvironment({ radius = ARENA_RADIUS }: ArenaEnvironmentProps) {
+export function ArenaEnvironment({
+  radius = ARENA_RADIUS,
+  shadowQuality = "high",
+}: ArenaEnvironmentProps) {
+  const shadowRes: [number, number] =
+    shadowQuality === "medium" ? [1024, 1024] : [2048, 2048];
+  const castShadows = shadowQuality !== "off";
+
   return (
     <group name="arena_environment_root">
       <color attach="background" args={["#c7d8e8"]} />
@@ -231,17 +240,18 @@ export function ArenaEnvironment({ radius = ARENA_RADIUS }: ArenaEnvironmentProp
       {/* Warm afternoon golden-hour daylight lighting rig */}
       <hemisphereLight args={["#bfd7ed", "#9c876c", 0.95]} />
       <directionalLight
+        key={shadowQuality}
         position={[11, 14, 9]}
         intensity={2.25}
         color="#fff1d6"
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-        shadow-normalBias={0.04}
+        castShadow={castShadows}
+        shadow-mapSize={shadowRes}
+        shadow-normalBias={0.03}
         shadow-bias={-0.0004}
-        shadow-camera-left={-13}
-        shadow-camera-right={13}
-        shadow-camera-top={13}
-        shadow-camera-bottom={-13}
+        shadow-camera-left={-11}
+        shadow-camera-right={11}
+        shadow-camera-top={11}
+        shadow-camera-bottom={-11}
       />
       <directionalLight position={[-10, 7, -10]} intensity={0.65} color="#cfe2f3" />
 

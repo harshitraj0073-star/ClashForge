@@ -226,4 +226,22 @@ describe("Clashforge shared combat engine", () => {
     expect(res.events.filter((e) => e.type === "ATTACK_START" && e.actorId === "p1")).toHaveLength(0);
     expect(res.state.fighters[0].action).toBe("IDLE");
   });
+
+  it("supports iron_gauntlets with fastest startup, lowest stamina cost, and close-range jab hits", () => {
+    const gauntlets = WEAPON_DEFINITIONS.iron_gauntlets;
+    const sword = WEAPON_DEFINITIONS.sword_shield;
+    expect(gauntlets.attacks.light.startupMs).toBeLessThan(sword.attacks.light.startupMs);
+    expect(gauntlets.attacks.light.staminaCost).toBeLessThan(sword.attacks.light.staminaCost);
+    expect(gauntlets.attacks.light.range).toBeLessThan(sword.attacks.light.range);
+
+    let s = advanceActive(createMatchState("p1", "iron_gauntlets", "p2", "sword_shield"));
+    s = placeClose(s, 1.35);
+    const res = runTicks(s, 10, (_st, i) => ({
+      p1: { ...createNeutralInput(i), attackLight: i === 0 },
+      p2: createNeutralInput(i),
+    }));
+    const hit = res.events.find((e) => e.type === "HIT" && e.actorId === "p1");
+    expect(hit).toBeDefined();
+    expect(res.state.fighters[1].hp).toBe(100 - gauntlets.attacks.light.damage);
+  });
 });

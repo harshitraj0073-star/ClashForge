@@ -10,9 +10,13 @@ const MUTE_STORAGE_KEY = "clashforge:audio:muted";
 class CombatAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
-  private volume = 0.8;
+  private volume = 0.85;
+  private sfxVolume = 0.9;
+  private uiVolume = 0.8;
 
   constructor() {
     this.muted = this.readMutedFromStorage();
@@ -47,11 +51,17 @@ class CombatAudio {
       try {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+        this.sfxGain = this.ctx.createGain();
+        this.uiGain = this.ctx.createGain();
+        this.applyBusGains();
+        this.sfxGain.connect(this.masterGain);
+        this.uiGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
       } catch {
         this.ctx = null;
         this.masterGain = null;
+        this.sfxGain = null;
+        this.uiGain = null;
         return null;
       }
     }
@@ -63,13 +73,25 @@ class CombatAudio {
     return this.ctx;
   }
 
-  private getOutputNode(ctx: AudioContext): AudioNode {
+  private applyBusGains(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, now);
+    this.sfxGain?.gain.setValueAtTime(this.sfxVolume, now);
+    this.uiGain?.gain.setValueAtTime(this.uiVolume, now);
+  }
+
+  private getOutputNode(ctx: AudioContext, bus: "sfx" | "ui" = "sfx"): AudioNode {
     if (!this.masterGain) {
       this.masterGain = ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, ctx.currentTime);
+      this.sfxGain = ctx.createGain();
+      this.uiGain = ctx.createGain();
+      this.applyBusGains();
+      this.sfxGain.connect(this.masterGain);
+      this.uiGain.connect(this.masterGain);
       this.masterGain.connect(ctx.destination);
     }
-    return this.masterGain;
+    return bus === "ui" ? (this.uiGain ?? this.masterGain) : (this.sfxGain ?? this.masterGain);
   }
 
   /** Subtle ±6% pitch randomization multiplier. */
@@ -103,9 +125,7 @@ class CombatAudio {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.writeMutedToStorage(muted);
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : this.volume, this.ctx.currentTime);
-    }
+    this.applyBusGains();
   }
 
   public isMuted(): boolean {
@@ -113,11 +133,43 @@ class CombatAudio {
   }
 
   public setVolume(volume: number): void {
-    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.8));
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
     this.volume = clamped;
-    if (this.ctx && this.masterGain && !this.muted) {
-      this.masterGain.gain.setValueAtTime(clamped, this.ctx.currentTime);
-    }
+    this.applyBusGains();
+  }
+
+  public setMix(mix: {
+    masterVolume: number;
+    sfxVolume: number;
+    uiVolume: number;
+    muted: boolean;
+  }): void {
+    this.volume = Math.max(0, Math.min(1, mix.masterVolume));
+    this.sfxVolume = Math.max(0, Math.min(1, mix.sfxVolume));
+    this.uiVolume = Math.max(0, Math.min(1, mix.uiVolume));
+    this.muted = mix.muted;
+    this.writeMutedToStorage(mix.muted);
+    this.applyBusGains();
+  }
+
+  /** Subtle warm chime for Quick Emotes & UI confirmation. */
+  public playUiChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, "ui");
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(990, now + 0.08);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.18);
   }
 
   /** Filtered noise whoosh: tight/fast for sword_shield, deep/slow for war_hammer. */
@@ -369,7 +421,7 @@ class CombatAudio {
 
     const now = ctx.currentTime;
     const pitch = this.jitter(0.02);
-    const out = this.getOutputNode(ctx);
+    const out = this.getOutputNode(ctx, "ui");
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();

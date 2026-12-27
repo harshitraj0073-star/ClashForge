@@ -15,11 +15,13 @@ import sys
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
+import numpy as np
 
 REPO_ROOT = "/Users/harshitraj/Desktop/clashforge"
 IMPORT_FBX = os.path.join(REPO_ROOT, "blender", "imports", "knight_base.fbx")
 ANIMS_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims")
 ANIMS_HM_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims_hm")
+ANIMS_BX_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims_boxing")
 BLEND_OUT = os.path.join(REPO_ROOT, "blender", "fighter_master.blend")
 
 ANIM_CLIPS = [
@@ -48,6 +50,20 @@ ANIM_CLIPS = [
     ("hm_impact", ANIMS_HM_DIR, "great sword impact.fbx"),
     ("hm_death", ANIMS_HM_DIR, "two handed sword death.fbx"),
     ("hm_victory", ANIMS_HM_DIR, "great sword power up.fbx"),
+    # Hand-to-hand boxing mocap for iron_gauntlets
+    ("bx_idle", ANIMS_BX_DIR, "boxing_idle.fbx"),
+    ("bx_walk", ANIMS_BX_DIR, "boxing_walk_forward.fbx"),
+    ("bx_walk_back", ANIMS_BX_DIR, "boxing_walk_backward.fbx"),
+    ("bx_strafe_l", ANIMS_BX_DIR, "boxing_strafe_left.fbx"),
+    ("bx_strafe_r", ANIMS_BX_DIR, "boxing_strafe_right.fbx"),
+    ("bx_run", ANIMS_BX_DIR, "boxing_dodge_advance.fbx"),
+    ("bx_slash_light", ANIMS_BX_DIR, "boxing_lead_jab.fbx"),
+    ("bx_slash_heavy", ANIMS_BX_DIR, "boxing_lead_uppercut.fbx"),
+    ("bx_block_idle", ANIMS_BX_DIR, "boxing_block_center.fbx"),
+    ("bx_parry", ANIMS_BX_DIR, "boxing_block_left.fbx"),
+    ("bx_impact", ANIMS_BX_DIR, "boxing_hit_head.fbx"),
+    ("bx_death", ANIMS_BX_DIR, "boxing_knockdown.fbx"),
+    ("bx_victory", ANIMS_BX_DIR, "boxing_victory.fbx"),
 ]
 RENDER_DIR = os.path.join(REPO_ROOT, "blender", "renders")
 FIGHTER_GLB = os.path.join(REPO_ROOT, "apps", "web", "public", "models", "fighter.glb")
@@ -250,8 +266,8 @@ def setup_daylight_studio(studio_col: bpy.types.Collection) -> bpy.types.Object:
     scene.cycles.samples = 24
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 6
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 720
+    scene.render.resolution_x = 1600
+    scene.render.resolution_y = 900
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
@@ -369,6 +385,117 @@ def load_and_bake_mocap_clips(armature: bpy.types.Object) -> list[tuple[str, flo
     return baked
 
 
+def enhance_paladin_pbr() -> None:
+    """
+    Upgrades Paladin_MAT in-place (preserving exact UV layout):
+    - Enhances brushed steel grain, edge highlights, and crevice AO in albedo
+    - Synthesizes material-differentiated Roughness (steel 0.28-0.38, chainmail 0.48-0.58, leather 0.68-0.82)
+      and Metallic maps so armor catches sunlit golden-hour & rim light cleanly from every angle.
+    """
+    mat = bpy.data.materials.get("Paladin_MAT")
+    if not mat or not mat.use_nodes:
+        print("[WARN] Paladin_MAT not found; skipping PBR upgrade")
+        return
+
+    nt = mat.node_tree
+    bsdf = None
+    alb_node = None
+    for n in nt.nodes:
+        if n.type == "BSDF_PRINCIPLED":
+            bsdf = n
+        elif n.type == "TEX_IMAGE" and n.image and n.image.colorspace_settings.name == "sRGB":
+            alb_node = n
+    if not bsdf or not alb_node or not alb_node.image:
+        print("[WARN] Paladin_MAT albedo image not found; skipping PBR upgrade")
+        return
+
+    src_img = alb_node.image
+    w, h = src_img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    src_img.pixels.foreach_get(px)
+    rgba = px.reshape((h, w, 4))
+    rgb = rgba[:, :, :3]
+
+    # Luminance & saturation masks (preserving UV regions)
+    lum = rgb[:, :, 0] * 0.299 + rgb[:, :, 1] * 0.587 + rgb[:, :, 2] * 0.114
+    cmax = np.max(rgb, axis=-1)
+    cmin = np.min(rgb, axis=-1)
+    sat = (cmax - cmin) / np.maximum(cmax, 1e-4)
+
+    # Local 5x5 box blur for crevice AO & rivet/edge highlight detection
+    blur = (
+        lum
+        + np.roll(lum, 2, axis=0) + np.roll(lum, -2, axis=0)
+        + np.roll(lum, 2, axis=1) + np.roll(lum, -2, axis=1)
+        + np.roll(np.roll(lum, 2, axis=0), 2, axis=1)
+        + np.roll(np.roll(lum, -2, axis=0), -2, axis=1)
+    ) / 7.0
+    detail = lum - blur
+
+    # Subtle brushed steel micro-grain
+    rng = np.random.default_rng(909)
+    grain = rng.normal(0.0, 0.018, size=(h, w)).astype(np.float32)
+    grain = (grain + np.roll(grain, 1, axis=1) + np.roll(grain, -1, axis=1)) / 3.0
+
+    # Masks: steel plates vs chainmail vs leather/cloth
+    steel_mask = np.clip((lum - 0.18) / 0.16, 0.0, 1.0) * np.clip(1.0 - sat * 0.85, 0.25, 1.0)
+    gold_mask = np.clip((sat - 0.28) / 0.22, 0.0, 1.0) * np.clip((lum - 0.15) / 0.18, 0.0, 1.0)
+    metal_mask = np.clip(np.maximum(steel_mask, gold_mask), 0.0, 1.0)
+    leather_mask = np.clip((0.18 - lum) / 0.12, 0.0, 1.0)
+    chain_mask = np.clip(1.0 - metal_mask - leather_mask, 0.0, 1.0)
+
+    # 1. Enhance albedo: lift steel readability slightly, sharpen edge highlights, deepen crevice AO
+    crevice_ao = np.clip(1.0 + np.minimum(detail, 0.0) * 2.2, 0.68, 1.0)
+    edge_hi = np.clip(np.maximum(detail, 0.0) * 1.35, 0.0, 0.16)
+    lift = 1.0 + metal_mask * 0.16
+    rgb_out = np.clip(
+        rgb * lift[:, :, None] * crevice_ao[:, :, None] + (edge_hi + grain * metal_mask)[:, :, None],
+        0.0,
+        1.0,
+    )
+    rgba_out = np.concatenate([rgb_out, rgba[:, :, 3:4]], axis=-1)
+    src_img.pixels.foreach_set(rgba_out.ravel())
+    src_img.pack()
+
+    # Downsample masks 2x (1024x1024) for compact packed Roughness & Metallic maps
+    m_ds = metal_mask[::2, ::2]
+    c_ds = chain_mask[::2, ::2]
+    l_ds = leather_mask[::2, ::2]
+    d_ds = detail[::2, ::2]
+    g_ds = grain[::2, ::2]
+    dh, dw = m_ds.shape
+
+    # 2. Roughness map: polished/worn steel (0.28-0.38), chainmail (0.48-0.58), leather (0.68-0.82)
+    rough = (
+        m_ds * (0.33 - d_ds * 0.6 + g_ds * 1.4)
+        + c_ds * (0.53 + g_ds * 1.2)
+        + l_ds * (0.76 - d_ds * 0.4 + g_ds * 1.5)
+    )
+    rough = np.clip(rough, 0.26, 0.84)
+    rgh_rgba = np.stack([rough, rough, rough, np.ones_like(rough)], axis=-1).astype(np.float32)
+    img_rgh = bpy.data.images.new("Paladin_Roughness_HQ", width=dw, height=dh, alpha=True)
+    img_rgh.colorspace_settings.name = "Non-Color"
+    img_rgh.pixels.foreach_set(rgh_rgba.ravel())
+    img_rgh.pack()
+
+    # 3. Metallic map: steel/gold plates (0.80), chainmail (0.52), leather (0.06)
+    met = np.clip(m_ds * 0.80 + c_ds * 0.52 + l_ds * 0.06, 0.04, 0.86)
+    met_rgba = np.stack([met, met, met, np.ones_like(met)], axis=-1).astype(np.float32)
+    img_met = bpy.data.images.new("Paladin_Metallic_HQ", width=dw, height=dh, alpha=True)
+    img_met.colorspace_settings.name = "Non-Color"
+    img_met.pixels.foreach_set(met_rgba.ravel())
+    img_met.pack()
+
+    tex_rgh = nt.nodes.new("ShaderNodeTexImage")
+    tex_rgh.image = img_rgh
+    nt.links.new(tex_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+
+    tex_met = nt.nodes.new("ShaderNodeTexImage")
+    tex_met.image = img_met
+    nt.links.new(tex_met.outputs["Color"], bsdf.inputs["Metallic"])
+    print(f"Enhanced Paladin_MAT PBR: Albedo {w}x{h} + Roughness/Metallic {dw}x{dh} packed")
+
+
 def main() -> None:
     clear_scene()
     col_fighter = get_or_create_collection("FighterRig")
@@ -407,8 +534,9 @@ def main() -> None:
     armature.location = Vector((armature.location.x - cx, armature.location.y - cy, armature.location.z - min_v2.z))
     bpy.context.view_layer.update()
 
-    # Pack all imported textures into .blend
+    # Pack all imported textures into .blend, then upgrade Paladin_MAT PBR maps in-place
     bpy.ops.file.pack_all()
+    enhance_paladin_pbr()
 
     # 2. Create weapon attachment sockets & bake all 12 in-place Mixamo mocap NLA clips
     sock_r, sock_l = create_weapon_sockets(armature, col_fighter)

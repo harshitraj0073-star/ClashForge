@@ -1,4 +1,4 @@
-export type WeaponId = "sword_shield" | "war_hammer";
+export type WeaponId = "sword_shield" | "war_hammer" | "iron_gauntlets";
 
 export type AttackKind = "light" | "heavy";
 

@@ -6,8 +6,10 @@ import {
   Camera,
   Check,
   Copy,
+  Flame,
   Home,
   RotateCcw,
+  Settings,
   Shield,
   Swords,
   Wifi,
@@ -19,6 +21,7 @@ import {
   applyWeaponSwap,
   createFighter,
   createMatchState,
+  getWeaponDefinition,
   isValidRoomCode,
   normalizeRoomCode,
   resetForNextRound,
@@ -38,8 +41,10 @@ import type {
 import { DuelScene } from "@/components/DuelScene";
 import { MuteButton } from "@/components/hud/MuteButton";
 import { PerfBadge } from "@/components/hud/PerfBadge";
+import { QuickEmoteBar } from "@/components/hud/QuickEmoteBar";
 import { ReconnectBanner } from "@/components/hud/ReconnectBanner";
 import type { ReconnectState } from "@/components/hud/ReconnectBanner";
+import { SettingsDrawer } from "@/components/hud/SettingsDrawer";
 import { combatAudio } from "@/game/audio/combatAudio";
 import { InputManager } from "@/game/input/inputManager";
 import {
@@ -48,6 +53,14 @@ import {
 } from "@/game/network/wsClient";
 import type { CameraMode } from "@/game/scene/DuelCamera";
 import type { CombatVfxEvent } from "@/game/scene/types";
+import {
+  formatKeyCode,
+  getSettingsSnapshot,
+  matchesKeybind,
+  resolveSlotColor,
+  updateAudioSettings,
+  useClashforgeSettings,
+} from "@/lib/settingsStore";
 
 interface Callout {
   id: number;
@@ -94,6 +107,7 @@ function initialHud(): HudSnapshot {
 function ArenaContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const settings = useClashforgeSettings();
   const modeParam = searchParams.get("mode");
   const roomParam = searchParams.get("room");
   const diffParam = (searchParams.get("difficulty") as Difficulty) || "medium";
@@ -135,7 +149,9 @@ function ArenaContent() {
   const [roomState, setRoomState] = useState<RoomStateSnapshot | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string>("human");
   const [mySlot, setMySlot] = useState<PlayerSlot>(0);
-  const [selectedWeapon, setSelectedWeapon] = useState<WeaponId>("sword_shield");
+  const [selectedWeapon, setSelectedWeapon] = useState<WeaponId>(
+    () => getSettingsSnapshot().locker.defaultWeapon,
+  );
   const [myReady, setMyReady] = useState(false);
   const [connStatus, setConnStatus] = useState<"connecting" | "connected" | "disconnected">(
     isBotMode ? "connected" : "connecting",
@@ -144,15 +160,32 @@ function ArenaContent() {
   const [opponentOnline, setOpponentOnline] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [cameraMode, setCameraMode] = useState<CameraMode>("third_person");
-  const cameraModeRef = useRef<CameraMode>("third_person");
+  const [cameraMode, setCameraMode] = useState<CameraMode>(
+    () => getSettingsSnapshot().video.defaultCamera,
+  );
+  const cameraModeRef = useRef<CameraMode>(cameraMode);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const settingsOpenRef = useRef(false);
+  const emoteOpenRef = useRef(false);
   const [botWeaponMode, setBotWeaponMode] = useState<"match" | WeaponId>("match");
   const [callout, setCallout] = useState<Callout | null>(null);
 
   useEffect(() => {
     cameraModeRef.current = cameraMode;
   }, [cameraMode]);
+
+  useEffect(() => {
+    settingsOpenRef.current = settingsOpen;
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    emoteOpenRef.current = emoteOpen;
+  }, [emoteOpen]);
+
+  useEffect(() => {
+    combatAudio.setMix(settings.audio);
+  }, [settings.audio]);
   const calloutSeqRef = useRef(0);
 
   const triggerCombatFeedback = useCallback((event: CombatEvent) => {
@@ -288,27 +321,38 @@ function ArenaContent() {
 
   // InputManager & audio unlock lifecycle
   useEffect(() => {
-    setMuted(combatAudio.isMuted());
-    const mgr = new InputManager({ target: containerRef.current });
+    combatAudio.setMix(getSettingsSnapshot().audio);
+    const mgr = new InputManager({
+      target: containerRef.current,
+      getKeybinds: () => getSettingsSnapshot().keybinds,
+      isPaused: () => settingsOpenRef.current || emoteOpenRef.current,
+    });
     mgr.attach();
     inputMgrRef.current = mgr;
 
     const unlockAudio = () => {
       combatAudio.unlock();
     };
-    const onKeyCamera = (e: KeyboardEvent) => {
-      if (e.code === "KeyC" && !e.repeat) {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === "Escape" && !emoteOpenRef.current) {
+        e.preventDefault();
+        setSettingsOpen((prev) => !prev);
+        return;
+      }
+      if (settingsOpenRef.current || emoteOpenRef.current) return;
+      if (matchesKeybind(e.code, getSettingsSnapshot().keybinds.camera)) {
         setCameraMode((prev) => (prev === "third_person" ? "classic" : "third_person"));
       }
     };
     window.addEventListener("pointerdown", unlockAudio, { once: true });
     window.addEventListener("keydown", unlockAudio, { once: true });
-    window.addEventListener("keydown", onKeyCamera);
+    window.addEventListener("keydown", onGlobalKey);
 
     return () => {
       window.removeEventListener("pointerdown", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
-      window.removeEventListener("keydown", onKeyCamera);
+      window.removeEventListener("keydown", onGlobalKey);
       mgr.dispose();
       inputMgrRef.current = null;
     };
@@ -335,8 +379,10 @@ function ArenaContent() {
   useEffect(() => {
     if (!isBotMode) return;
     botRef.current = new AiPracticeBot(difficulty);
-    const botWeapon: WeaponId = "war_hammer";
-    const fresh = startMatch(createMatchState("human", selectedWeapon, "bot", botWeapon));
+    const chosenWeapon = getSettingsSnapshot().locker.defaultWeapon;
+    setSelectedWeapon(chosenWeapon);
+    const botWeapon: WeaponId = chosenWeapon === "war_hammer" ? "sword_shield" : "war_hammer";
+    const fresh = startMatch(createMatchState("human", chosenWeapon, "bot", botWeapon));
     localMatchRef.current = fresh;
     f0Ref.current = fresh.fighters[0];
     f1Ref.current = fresh.fighters[1];
@@ -438,12 +484,13 @@ function ArenaContent() {
 
     wsClientRef.current = client;
     client.connect(() => {
+      const preferredWeapon = getSettingsSnapshot().locker.defaultWeapon;
       if (modeParam === "create" && !roomParam) {
-        client.createRoom("sword_shield");
+        client.createRoom(preferredWeapon);
       } else if (roomParam) {
         const normalized = normalizeRoomCode(roomParam);
         if (isValidRoomCode(normalized)) {
-          client.joinRoom(normalized, "war_hammer");
+          client.joinRoom(normalized, preferredWeapon);
         } else {
           setErrorMsg("Invalid room code in URL.");
         }
@@ -618,10 +665,11 @@ function ArenaContent() {
   };
 
   const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    combatAudio.setMuted(next);
+    updateAudioSettings({ muted: !settings.audio.muted });
   };
+
+  const slot0Color = resolveSlotColor(0, mySlot, settings.locker.heraldryId);
+  const slot1Color = resolveSlotColor(1, mySlot, settings.locker.heraldryId);
 
   const reconnectState: ReconnectState =
     connStatus === "connecting"
@@ -653,6 +701,11 @@ function ArenaContent() {
         vfxEventsRef={vfxEventsRef}
         localSlot={mySlot}
         cameraMode={cameraMode}
+        resolutionScale={settings.video.resolutionScale}
+        shadowQuality={settings.video.shadows}
+        fov={settings.video.fov}
+        slot0Color={slot0Color}
+        slot1Color={slot1Color}
         onFrame={handleSceneFrame}
       />
 
@@ -663,7 +716,7 @@ function ArenaContent() {
           <div className="flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
             <div className="flex items-center justify-between text-xs font-bold tracking-wider">
               <span className="text-sky-400">
-                P1 {mySlot === 0 ? "(YOU)" : ""} · {hud.p0Weapon === "sword_shield" ? "SWORD" : "HAMMER"}
+                P1 {mySlot === 0 ? "(YOU)" : ""} · {getWeaponDefinition(hud.p0Weapon).shortName}
               </span>
               <span className="font-mono text-slate-100">{hud.p0Hp} HP</span>
             </div>
@@ -708,7 +761,7 @@ function ArenaContent() {
             <div className="flex w-full items-center justify-between text-xs font-bold tracking-wider">
               <span className="font-mono text-slate-100">{hud.p1Hp} HP</span>
               <span className="text-amber-400">
-                {hud.p1Weapon === "sword_shield" ? "SWORD" : "HAMMER"} ·{" "}
+                {getWeaponDefinition(hud.p1Weapon).shortName} ·{" "}
                 {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${mySlot === 1 ? "(YOU)" : ""}`}
               </span>
             </div>
@@ -750,17 +803,26 @@ function ArenaContent() {
         >
           <Home className="h-3.5 w-3.5" /> Exit
         </button>
-        <MuteButton muted={muted} onToggle={toggleMute} />
+        <MuteButton muted={settings.audio.muted} onToggle={toggleMute} />
         <button
           type="button"
           onClick={() =>
             setCameraMode((prev) => (prev === "third_person" ? "classic" : "third_person"))
           }
-          title="Toggle camera angle (C)"
+          title={`Toggle camera angle (${formatKeyCode(settings.keybinds.camera)})`}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white"
         >
           <Camera className="h-3.5 w-3.5" />{" "}
           {cameraMode === "third_person" ? "Third-Person" : "3/4 Arena"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          title="Settings (Esc)"
+          aria-label="Open settings"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white"
+        >
+          <Settings className="h-3.5 w-3.5" /> Settings
         </button>
       </div>
 
@@ -775,7 +837,7 @@ function ArenaContent() {
             {roomCode && <span className="text-white">{roomCode}</span>}
           </div>
         )}
-        <PerfBadge pingMs={isBotMode ? null : latencyMs} />
+        {settings.video.showFps && <PerfBadge pingMs={isBotMode ? null : latencyMs} />}
       </div>
 
       {/* Floating Combat Callout */}
@@ -850,7 +912,7 @@ function ArenaContent() {
               <p className="mb-2 text-xs font-bold tracking-wider text-slate-400 uppercase">
                 Choose Your Weapon
               </p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 {WEAPON_LIST.map((w) => {
                   const active = selectedWeapon === w.id;
                   return (
@@ -858,21 +920,23 @@ function ArenaContent() {
                       key={w.id}
                       type="button"
                       onClick={() => handleSelectWeapon(w.id)}
-                      className={`rounded-xl border p-3.5 text-left transition ${
+                      className={`rounded-xl border p-3 text-left transition ${
                         active
                           ? "border-cyan-400 bg-cyan-500/10"
                           : "border-slate-700 bg-slate-900/70 hover:border-slate-500"
                       }`}
                     >
-                      <div className="flex items-center gap-2 text-sm font-bold text-white">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                         {w.id === "sword_shield" ? (
-                          <Swords className="h-4 w-4 text-cyan-400" />
+                          <Swords className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                        ) : w.id === "war_hammer" ? (
+                          <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                         ) : (
-                          <Shield className="h-4 w-4 text-amber-400" />
+                          <Flame className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                         )}
                         {w.name}
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-400">{w.tagline}</p>
+                      <p className="mt-1 text-[10px] leading-snug text-slate-400">{w.tagline}</p>
                     </button>
                   );
                 })}
@@ -884,7 +948,7 @@ function ArenaContent() {
               <span className="text-slate-400">Opponent</span>
               {opponentPlayer ? (
                 <span className="font-semibold text-emerald-400">
-                  Joined · {opponentPlayer.weapon === "sword_shield" ? "Sword & Shield" : "War Hammer"} ·{" "}
+                  Joined · {getWeaponDefinition(opponentPlayer.weapon).name} ·{" "}
                   {opponentPlayer.ready ? "READY" : "Selecting"}
                 </span>
               ) : (
@@ -934,13 +998,13 @@ function ArenaContent() {
             <p className="mt-4 text-xs text-slate-400 uppercase tracking-wider">
               Swap Weapon Before Next Round
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-2">
               {WEAPON_LIST.map((w) => (
                 <button
                   key={w.id}
                   type="button"
                   onClick={() => handleSelectWeapon(w.id)}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                  className={`rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
                     selectedWeapon === w.id
                       ? "border-cyan-400 bg-cyan-500/15 text-white"
                       : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
@@ -956,19 +1020,20 @@ function ArenaContent() {
                 <p className="text-[11px] text-slate-400 uppercase tracking-wider">
                   Bot Weapon
                 </p>
-                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                <div className="mt-1.5 grid grid-cols-4 gap-1.5">
                   {(
                     [
                       { id: "match", label: "Match Mine" },
                       { id: "sword_shield", label: "Sword" },
                       { id: "war_hammer", label: "Hammer" },
+                      { id: "iron_gauntlets", label: "Gauntlets" },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => handleSelectBotWeaponMode(opt.id)}
-                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                      className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
                         botWeaponMode === opt.id
                           ? "border-amber-400 bg-amber-500/15 text-amber-200"
                           : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
@@ -1043,14 +1108,24 @@ function ArenaContent() {
         </div>
       )}
 
+      {/* Quick Emote Bar (Z) & Settings Drawer (Esc) */}
+      <QuickEmoteBar
+        disabled={settingsOpen}
+        open={emoteOpen}
+        onOpenChange={setEmoteOpen}
+      />
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
       {/* Compact Keyboard-First Control Strip */}
       <footer className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-slate-700/90 bg-slate-950/85 px-5 py-1.5 font-mono text-[11px] text-slate-300 shadow-lg backdrop-blur-md">
           <span><strong className="text-white">WASD</strong> Move</span>
-          <span><strong className="text-white">J</strong> Light</span>
-          <span><strong className="text-white">K</strong> Heavy</span>
-          <span><strong className="text-sky-400">Space</strong> Block/Parry</span>
-          <span><strong className="text-white">Shift</strong> Dodge</span>
+          <span><strong className="text-white">{formatKeyCode(settings.keybinds.light)}</strong> Light</span>
+          <span><strong className="text-white">{formatKeyCode(settings.keybinds.heavy)}</strong> Heavy</span>
+          <span><strong className="text-sky-400">{formatKeyCode(settings.keybinds.block)}</strong> Block/Parry</span>
+          <span><strong className="text-white">{formatKeyCode(settings.keybinds.dodge)}</strong> Dodge</span>
+          <span><strong className="text-white">{formatKeyCode(settings.keybinds.camera)}</strong> Camera</span>
+          <span><strong className="text-amber-300">{formatKeyCode(settings.keybinds.emote)}</strong> Emotes</span>
         </div>
       </footer>
     </div>
@@ -1059,7 +1134,7 @@ function ArenaContent() {
 
 export default function ArenaPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#06090f]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#c7d8e8]" />}>
       <ArenaContent />
     </Suspense>
   );

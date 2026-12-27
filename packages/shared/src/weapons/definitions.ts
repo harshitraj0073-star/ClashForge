@@ -33,6 +33,7 @@ export interface WeaponDefinition {
  * Balance intent:
  * - Sword & Shield: fast startup, forgiving parry punish, crisp mobility.
  * - War Hammer: slow windup, brutal damage, devastating guard-break pressure.
+ * - Iron Gauntlets: shortest reach, fastest jab/uppercut tempo, lowest stamina cost, high mobility.
  */
 export const WEAPON_DEFINITIONS: Record<WeaponId, WeaponDefinition> = {
   sword_shield: {
@@ -113,11 +114,51 @@ export const WEAPON_DEFINITIONS: Record<WeaponId, WeaponDefinition> = {
       },
     },
   },
+  iron_gauntlets: {
+    id: "iron_gauntlets",
+    name: "Iron Gauntlets",
+    shortName: "GAUNTLETS",
+    tagline: "Blistering jab & uppercut tempo · Lowest stamina · Agile footwork",
+    accentHex: "#b91c1c",
+    blockReduction: 0.65,
+    parryStaggerMs: 920,
+    moveSpeedMultiplier: 1.14,
+    dodgeCooldownMultiplier: 0.82,
+    attacks: {
+      light: {
+        startupMs: 90,
+        activeMs: 95,
+        recoveryMs: 150,
+        damage: 11,
+        chipDamage: 1,
+        staminaCost: 8,
+        range: 1.65,
+        arcDegrees: 80,
+        knockback: 1.9,
+        guardDamage: 9,
+        hitStunMs: 185,
+      },
+      heavy: {
+        startupMs: 210,
+        activeMs: 120,
+        recoveryMs: 240,
+        damage: 23,
+        chipDamage: 4,
+        staminaCost: 16,
+        range: 1.85,
+        arcDegrees: 95,
+        knockback: 4.2,
+        guardDamage: 26,
+        hitStunMs: 360,
+      },
+    },
+  },
 };
 
 export const WEAPON_LIST: WeaponDefinition[] = [
   WEAPON_DEFINITIONS.sword_shield,
   WEAPON_DEFINITIONS.war_hammer,
+  WEAPON_DEFINITIONS.iron_gauntlets,
 ];
 
 export function getWeaponDefinition(id: WeaponId): WeaponDefinition {

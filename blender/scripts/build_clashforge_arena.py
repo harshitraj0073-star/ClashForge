@@ -103,14 +103,16 @@ def generate_weathered_stone_textures(
     rough_max: float,
     tile_cells: int,
     seed: int,
-    size: int = 512,
+    size: int = 1024,
     blotch_strength: float = 0.35,
 ):
-    # Multi-scale weathering: macro blotches + medium grain + fine micro-pitting
+    # Multi-scale weathering: macro blotches + medium grain + fine micro-pitting + subtle cracks
     macro = _tileable_fbm(size, octaves=3, seed=seed + 31, base_freq=2)
     fbm = _tileable_fbm(size, octaves=5, seed=seed, base_freq=4)
     pits = _tileable_fbm(size, octaves=3, seed=seed + 99, base_freq=16)
     pit_mask = np.clip((0.36 - pits) * 3.0, 0.0, 1.0)
+    crack_noise = _tileable_fbm(size, octaves=4, seed=seed + 147, base_freq=6)
+    crack_mask = np.clip((0.028 - np.abs(crack_noise - 0.5)) / 0.022, 0.0, 1.0) * 0.75
 
     # Subtle weathered masonry block mortar grid
     u = np.linspace(0.0, tile_cells, size, endpoint=False, dtype=np.float32)
@@ -121,7 +123,9 @@ def generate_weathered_stone_textures(
     fu = uu_stagger - np.floor(uu_stagger)
     fv = vv - np.floor(vv)
     edge = np.minimum(np.minimum(fu, 1.0 - fu), np.minimum(fv, 1.0 - fv))
-    mortar_mask = np.clip((0.028 - edge) / 0.020, 0.0, 1.0)
+    mortar_mask = np.clip((0.026 - edge) / 0.018, 0.0, 1.0)
+    # Soft AO crevice darkening around mortar seams
+    ao_seam = np.clip((0.065 - edge) / 0.055, 0.0, 1.0) * 0.22
 
     # Per-block natural color & weathering variation
     rng = np.random.default_rng(seed + 7)
@@ -135,9 +139,10 @@ def generate_weathered_stone_textures(
         0.0,
         1.0,
     )
-    r = base_rgb[0] * (1.0 - blend) + hi_rgb[0] * blend
-    g = base_rgb[1] * (1.0 - blend) + hi_rgb[1] * blend
-    b = base_rgb[2] * (1.0 - blend) + hi_rgb[2] * blend
+    ao_factor = np.clip(1.0 - ao_seam - pit_mask * 0.14 - crack_mask * 0.28, 0.52, 1.0)
+    r = (base_rgb[0] * (1.0 - blend) + hi_rgb[0] * blend) * ao_factor
+    g = (base_rgb[1] * (1.0 - blend) + hi_rgb[1] * blend) * ao_factor
+    b = (base_rgb[2] * (1.0 - blend) + hi_rgb[2] * blend) * ao_factor
 
     # Dusty warm mortar seams
     r = r * (1.0 - mortar_mask * 0.85) + mortar_rgb[0] * (mortar_mask * 0.85)
@@ -146,14 +151,18 @@ def generate_weathered_stone_textures(
     albedo = np.stack([r, g, b, np.ones_like(r)], axis=-1)
 
     rough = rough_min + (rough_max - rough_min) * np.clip(
-        0.55 + (1.0 - macro) * 0.30 + pit_mask * 0.25 + mortar_mask * 0.15 - fbm * 0.25,
+        0.55 + (1.0 - macro) * 0.30 + pit_mask * 0.25 + mortar_mask * 0.15 + crack_mask * 0.12 - fbm * 0.25,
         0.0,
         1.0,
     )
     rough_rgba = np.stack([rough, rough, rough, np.ones_like(rough)], axis=-1)
 
-    height = np.clip(fbm * 0.45 + macro * 0.25 + 0.28 - pit_mask * 0.22 - mortar_mask * 0.40, 0.0, 1.0)
-    normal = _height_to_normal(height, strength=3.8)
+    height = np.clip(
+        fbm * 0.44 + macro * 0.24 + 0.28 - pit_mask * 0.22 - mortar_mask * 0.42 - crack_mask * 0.28,
+        0.0,
+        1.0,
+    )
+    normal = _height_to_normal(height, strength=4.6)
 
     img_alb = _pack_rgba_image(f"{prefix}_albedo", albedo, "sRGB")
     img_rgh = _pack_rgba_image(f"{prefix}_roughness", rough_rgba, "Non-Color")
@@ -161,20 +170,20 @@ def generate_weathered_stone_textures(
     return img_alb, img_rgh, img_nrm
 
 
-def generate_ember_textures(size: int = 256):
-    # Dark charred charcoal chunks with deep glowing ember veins (never clips white)
-    cracks = _tileable_fbm(size, octaves=4, seed=707, base_freq=4)
-    glow_mask = np.clip((0.44 - cracks) * 3.8, 0.0, 1.0) ** 1.4
+def generate_ember_textures(size: int = 512):
+    # Dark charred charcoal chunks with sharper glowing ember veins (never clips white)
+    cracks = _tileable_fbm(size, octaves=5, seed=707, base_freq=5)
+    glow_mask = np.clip((0.43 - cracks) * 4.4, 0.0, 1.0) ** 1.5
 
     # Base charcoal (#1c1917) -> deep ember orange (#c2410c)
-    r = 0.035 * (1.0 - glow_mask) + 0.76 * glow_mask
-    g = 0.030 * (1.0 - glow_mask) + 0.24 * glow_mask
-    b = 0.028 * (1.0 - glow_mask) + 0.04 * glow_mask
+    r = 0.030 * (1.0 - glow_mask) + 0.82 * glow_mask
+    g = 0.026 * (1.0 - glow_mask) + 0.26 * glow_mask
+    b = 0.024 * (1.0 - glow_mask) + 0.035 * glow_mask
     albedo = np.stack([r, g, b, np.ones_like(r)], axis=-1)
 
     # Emission map strictly in ember veins
-    er = 0.92 * glow_mask
-    eg = 0.28 * glow_mask
+    er = 0.96 * glow_mask
+    eg = 0.30 * glow_mask
     eb = 0.03 * glow_mask
     emissive = np.stack([er, eg, eb, np.ones_like(er)], axis=-1)
 
@@ -300,7 +309,7 @@ def build_materials() -> dict[str, bpy.types.Material]:
     )
 
     # 6. Charred coal & glowing ember bed (emission <= 1.35 so AgX NEVER clips white)
-    img_e_alb, img_e_emi = generate_ember_textures(256)
+    img_e_alb, img_e_emi = generate_ember_textures(512)
     mat_ember = bpy.data.materials.new("mat_brazier_ember")
     nt_e = mat_ember.node_tree
     nt_e.nodes.clear()
@@ -523,17 +532,54 @@ def add_ring_band(
         bm.faces.new([ring_bi[j], ring_bi[i], ring_ti[i], ring_ti[j]])
 
 
+def add_fluted_shaft(
+    bm: bmesh.types.BMesh,
+    cx: float,
+    cy: float,
+    z_bot: float,
+    z_top: float,
+    r_bot: float,
+    r_top: float,
+    flutes: int = 12,
+    flute_depth: float = 0.026,
+    tilt_euler: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> None:
+    """Builds a classical fluted limestone column drum with alternating carved concave grooves."""
+    segs = flutes * 2
+    step = (2.0 * math.pi) / segs
+    mid_z = (z_bot + z_top) * 0.5
+    half_h = (z_top - z_bot) * 0.5
+    rot_m = Euler(tilt_euler, "XYZ").to_matrix().to_4x4()
+    xform = Matrix.Translation(Vector((cx, cy, mid_z))) @ rot_m
+
+    ring_b = []
+    ring_t = []
+    for i in range(segs):
+        a = i * step
+        dr = -flute_depth if (i % 2 == 1) else 0.0
+        ca, sa = math.cos(a), math.sin(a)
+        ring_b.append(bm.verts.new(xform @ Vector(((r_bot + dr) * ca, (r_bot + dr) * sa, -half_h))))
+        ring_t.append(bm.verts.new(xform @ Vector(((r_top + dr) * ca, (r_top + dr) * sa, half_h))))
+
+    for i in range(segs):
+        j = (i + 1) % segs
+        bm.faces.new([ring_b[i], ring_b[j], ring_t[j], ring_t[i]])
+    bm.faces.new(list(reversed(ring_b)))
+    bm.faces.new(ring_t)
+
+
 def add_folded_swallowtail_banner(
     bm: bmesh.types.BMesh,
     center_top: tuple[float, float, float],
     width: float,
     length: float,
     yaw: float,
+    bm_trim: bmesh.types.BMesh | None = None,
 ) -> None:
-    """Builds a rippled crimson cloth banner with vertical folds and a V-swallowtail bottom."""
-    cols = 6
-    rows = 7
-    thickness = 0.025
+    """Builds a deeply rippled crimson cloth banner with vertical folds, swallowtail notch, and gold border trim."""
+    cols = 10
+    rows = 10
+    thickness = 0.026
     rot_m = Euler((0.0, 0.0, yaw), "XYZ").to_matrix().to_4x4()
     trans_m = Matrix.Translation(Vector(center_top))
     xform = trans_m @ rot_m
@@ -548,10 +594,13 @@ def add_folded_swallowtail_banner(
             u_frac = c / cols
             lx = (u_frac - 0.5) * width
             # Swallowtail V-notch on the bottom edge (center rises up, outer tips hang down)
-            notch = (1.0 - abs(u_frac - 0.5) * 2.0) * 0.42 * (v_frac ** 2)
+            notch = (1.0 - abs(u_frac - 0.5) * 2.0) * 0.44 * (v_frac ** 2)
             lz = -(v_frac * length) + notch
-            # Gentle vertical cloth ripples increasing toward the bottom hem
-            fold = math.sin(u_frac * math.pi * 3.0) * 0.038 * (0.25 + 0.75 * v_frac)
+            # Deeper multi-harmonic vertical cloth ripples increasing toward the bottom hem
+            fold = (
+                math.sin(u_frac * math.pi * 3.0) * 0.048
+                + math.sin(u_frac * math.pi * 6.0) * 0.012
+            ) * (0.20 + 0.80 * v_frac)
             p_front = xform @ Vector((lx, fold - thickness * 0.5, lz))
             p_back = xform @ Vector((lx, fold + thickness * 0.5, lz))
             f_row.append(bm.verts.new(p_front))
@@ -580,6 +629,25 @@ def add_folded_swallowtail_banner(
     # Bottom hem
     for c in range(cols):
         bm.faces.new([front_grid[rows][c], back_grid[rows][c], back_grid[rows][c + 1], front_grid[rows][c + 1]])
+
+    # Subtle stitched gold border trim along left/right edges
+    if bm_trim is not None:
+        for side in (-1.0, 1.0):
+            u_trim = 0.08 if side < 0 else 0.92
+            lx = (u_trim - 0.5) * width
+            for r in range(rows):
+                vf0 = r / rows
+                vf1 = (r + 1) / rows
+                notch0 = (1.0 - abs(u_trim - 0.5) * 2.0) * 0.44 * (vf0 ** 2)
+                notch1 = (1.0 - abs(u_trim - 0.5) * 2.0) * 0.44 * (vf1 ** 2)
+                lz0 = -(vf0 * length) + notch0
+                lz1 = -(vf1 * length) + notch1
+                fold_mid = (
+                    math.sin(u_trim * math.pi * 3.0) * 0.048
+                    + math.sin(u_trim * math.pi * 6.0) * 0.012
+                ) * (0.20 + 0.80 * ((vf0 + vf1) * 0.5))
+                p_mid = xform @ Vector((lx, fold_mid, (lz0 + lz1) * 0.5))
+                add_box(bm_trim, (p_mid.x, p_mid.y, p_mid.z), (0.032, thickness + 0.012, abs(lz1 - lz0) + 0.01), rot_z=yaw, bevel=0.004)
 
 
 # ---------------------------------------------------------------------------
@@ -641,6 +709,7 @@ def build_ruined_colosseum(mats: dict[str, bpy.types.Material], col: bpy.types.C
     bm_stone = bmesh.new()
     bm_banners = bmesh.new()
     bm_rods = bmesh.new()
+    bm_trim = bmesh.new()
 
     pillar_specs = [
         (-16.0, 9.35, 2.35, False),
@@ -661,35 +730,42 @@ def build_ruined_colosseum(mats: dict[str, bpy.types.Material], col: bpy.types.C
         px = r * math.cos(ang)
         py = r * math.sin(ang)
 
-        add_box(bm_stone, (px, py, 0.02), (1.35, 1.35, 0.44), rot_z=ang, bevel=0.04)
-        add_box(bm_stone, (px, py, 0.36), (1.06, 1.06, 0.28), rot_z=ang, bevel=0.03)
+        # Stepped plinth + torus base molding
+        add_box(bm_stone, (px, py, 0.02), (1.38, 1.38, 0.44), rot_z=ang, bevel=0.045)
+        add_box(bm_stone, (px, py, 0.34), (1.10, 1.10, 0.24), rot_z=ang, bevel=0.035)
+        add_cylinder(bm_stone, (px, py, 0.50), 0.49, 0.44, 0.12, segments=16)
 
-        shaft_h = height - 0.50
+        shaft_h = height - 0.56
         drum1_h = shaft_h * 0.52
         drum2_h = shaft_h - drum1_h
-        add_cylinder(bm_stone, (px, py, 0.50 + drum1_h * 0.5), 0.42, 0.39, drum1_h, segments=12)
-        add_cylinder(bm_stone, (px, py, 0.50 + drum1_h), 0.43, 0.43, 0.08, segments=12)
+        add_fluted_shaft(bm_stone, px, py, 0.56, 0.56 + drum1_h, 0.43, 0.40, flutes=12, flute_depth=0.026)
+        add_cylinder(bm_stone, (px, py, 0.56 + drum1_h), 0.44, 0.44, 0.09, segments=16)
         if intact:
-            add_cylinder(bm_stone, (px, py, 0.50 + drum1_h + drum2_h * 0.5), 0.39, 0.36, drum2_h, segments=12)
-            cap_z = 0.50 + shaft_h
-            add_box(bm_stone, (px, py, cap_z + 0.10), (0.98, 0.98, 0.22), rot_z=ang, bevel=0.03)
-            add_box(bm_stone, (px, py, cap_z + 0.28), (1.22, 1.22, 0.18), rot_z=ang, bevel=0.03)
-            pillar_tops.append((px, py, cap_z + 0.37, ang, True))
+            add_fluted_shaft(bm_stone, px, py, 0.56 + drum1_h, 0.56 + shaft_h, 0.40, 0.37, flutes=12, flute_depth=0.024)
+            cap_z = 0.56 + shaft_h
+            # Carved necking ring + echinus + stepped abacus capital
+            add_cylinder(bm_stone, (px, py, cap_z + 0.06), 0.38, 0.48, 0.14, segments=16)
+            add_box(bm_stone, (px, py, cap_z + 0.19), (1.02, 1.02, 0.18), rot_z=ang, bevel=0.032)
+            add_box(bm_stone, (px, py, cap_z + 0.35), (1.28, 1.28, 0.18), rot_z=ang, bevel=0.035)
+            pillar_tops.append((px, py, cap_z + 0.44, ang, True))
         else:
-            add_cylinder(
+            add_fluted_shaft(
                 bm_stone,
-                (px, py, 0.50 + drum1_h + drum2_h * 0.45),
-                0.39,
-                0.32,
-                drum2_h * 0.9,
-                segments=10,
-                rot_euler=(RNG.uniform(-0.08, 0.08), RNG.uniform(-0.08, 0.08), ang),
+                px,
+                py,
+                0.56 + drum1_h,
+                0.56 + drum1_h + drum2_h * 0.88,
+                0.40,
+                0.33,
+                flutes=10,
+                flute_depth=0.022,
+                tilt_euler=(RNG.uniform(-0.07, 0.07), RNG.uniform(-0.07, 0.07), ang),
             )
-            pillar_tops.append((px, py, 0.50 + shaft_h, ang, False))
+            pillar_tops.append((px, py, 0.56 + shaft_h, ang, False))
 
         for _ in range(2):
             off_a = ang + RNG.uniform(-0.14, 0.14)
-            off_r = max(8.70, r + RNG.uniform(-0.55, 0.55))
+            off_r = max(8.75, r + RNG.uniform(-0.45, 0.55))
             rx = off_r * math.cos(off_a)
             ry = off_r * math.sin(off_a)
             sx = RNG.uniform(0.28, 0.62)
@@ -705,6 +781,19 @@ def build_ruined_colosseum(mats: dict[str, bpy.types.Material], col: bpy.types.C
                 bevel=0.03,
             )
 
+    # Outer stepped parapet & ruined colosseum buttress silhouettes strictly outside r = 10.6m (rear/sides only)
+    for deg in range(24, 160, 12):
+        ang = math.radians(deg)
+        pr = 11.45
+        px = pr * math.cos(ang)
+        py = pr * math.sin(ang)
+        wall_h = 1.45 + 0.65 * math.sin(math.radians(deg)) + RNG.uniform(-0.22, 0.25)
+        add_box(bm_stone, (px, py, wall_h * 0.5 - 0.55), (0.82, 2.25, wall_h), rot_z=ang, bevel=0.05)
+        # Occasional stepped outer merlon / ruined pier silhouette
+        if deg % 24 == 0:
+            pier_h = wall_h + RNG.uniform(0.75, 1.45)
+            add_box(bm_stone, (px, py, pier_h * 0.5 - 0.55), (0.98, 0.92, pier_h), rot_z=ang, bevel=0.045)
+
     lintel_pairs = [(2, 3), (3, 4), (4, 5), (5, 6)]
     for i0, i1 in lintel_pairs:
         p0 = pillar_tops[i0]
@@ -717,22 +806,35 @@ def build_ruined_colosseum(mats: dict[str, bpy.types.Material], col: bpy.types.C
         add_box(bm_stone, (mid_x, mid_y, mid_z), (span, 0.78, 0.48), rot_z=yaw, bevel=0.04)
         add_box(bm_stone, (mid_x, mid_y, mid_z + 0.30), (span + 0.15, 0.94, 0.16), rot_z=yaw, bevel=0.025)
 
-        # Hang 2 crimson folded swallowtail war banners on wrought-iron crossbars
+        # Hang 2 crimson folded swallowtail war banners on wrought-iron crossbars with finials
         if (i0, i1) in ((3, 4), (4, 5)):
             b_r = math.hypot(mid_x, mid_y) + 0.08
             b_ang = math.atan2(mid_y, mid_x)
             bx = b_r * math.cos(b_ang)
             by = b_r * math.sin(b_ang)
             rod_z = mid_z - 0.34
-            # Wrought-iron crossbar rod + end finials + suspension brackets
-            add_box(bm_rods, (bx, by, rod_z), (1.32, 0.06, 0.06), rot_z=yaw, bevel=0.012)
+            add_box(bm_rods, (bx, by, rod_z), (1.36, 0.06, 0.06), rot_z=yaw, bevel=0.012)
+            # Forged spear-cap finials on both ends of crossbar
+            for end_s in (-0.70, 0.70):
+                fx = bx + end_s * math.cos(yaw)
+                fy = by + end_s * math.sin(yaw)
+                add_cylinder(
+                    bm_rods,
+                    (fx, fy, rod_z),
+                    0.048,
+                    0.010,
+                    0.14,
+                    segments=8,
+                    rot_euler=(0.0, math.pi * 0.5 if end_s > 0 else -math.pi * 0.5, yaw),
+                )
             add_box(bm_rods, (bx - 0.42 * math.cos(yaw), by - 0.42 * math.sin(yaw), rod_z + 0.14), (0.05, 0.05, 0.24), rot_z=yaw, bevel=0.008)
             add_box(bm_rods, (bx + 0.42 * math.cos(yaw), by + 0.42 * math.sin(yaw), rod_z + 0.14), (0.05, 0.05, 0.24), rot_z=yaw, bevel=0.008)
-            # Rippled crimson swallowtail cloth panel
-            add_folded_swallowtail_banner(bm_banners, (bx, by, rod_z - 0.02), width=1.06, length=2.45, yaw=yaw)
+            # Rippled crimson swallowtail cloth panel with stitched gold border trim
+            add_folded_swallowtail_banner(bm_banners, (bx, by, rod_z - 0.02), width=1.06, length=2.45, yaw=yaw, bm_trim=bm_trim)
 
     finalize_mesh("arena_colosseum_ruins", bm_stone, mats["stone_trim"], col, uv_scale=0.22)
     finalize_mesh("arena_banner_rods", bm_rods, mats["forged_iron"], col, uv_scale=0.6)
+    finalize_mesh("arena_banner_trim", bm_trim, mats["rim_glow"], col, uv_scale=0.8)
     finalize_mesh("arena_war_banners", bm_banners, mats["banner_cloth"], col, uv_scale=0.45, smooth=True)
 
 
@@ -764,9 +866,19 @@ def build_fire_braziers(
             ly = by + 0.26 * math.sin(la)
             add_box(bm_iron, (lx, ly, 0.86), (0.08, 0.08, 0.58), rot_z=la, rot_y=0.22, bevel=0.012)
 
-        # Wrought-iron fire bowl with beveled outer rim
-        add_cylinder(bm_iron, (bx, by, 1.18), 0.22, 0.52, 0.34, segments=12)
-        add_ring_band(bm_iron, 0.44, 0.56, 1.32, 1.40, segments=12, cx=bx, cy=by)
+        # Wrought-iron fire bowl with beveled outer rim + riveted reinforcing band
+        add_cylinder(bm_iron, (bx, by, 1.18), 0.22, 0.52, 0.34, segments=16)
+        add_ring_band(bm_iron, 0.44, 0.57, 1.32, 1.40, segments=16, cx=bx, cy=by)
+        add_ring_band(bm_iron, 0.36, 0.46, 1.15, 1.21, segments=16, cx=bx, cy=by)
+        for r_idx in range(8):
+            ra = ang + r_idx * (2.0 * math.pi / 8.0)
+            add_box(
+                bm_iron,
+                (bx + 0.57 * math.cos(ra), by + 0.57 * math.sin(ra), 1.36),
+                (0.035, 0.035, 0.035),
+                rot_z=ra,
+                bevel=0.008,
+            )
 
         # Sculpted charred coal & glowing ember bed (ZERO white plastic cones!)
         add_cylinder(bm_embers, (bx, by, 1.31), 0.42, 0.34, 0.12, segments=12)
@@ -876,8 +988,8 @@ def setup_proof_studio(
     scene.cycles.max_bounces = 6
     scene.cycles.diffuse_bounces = 3
     scene.cycles.glossy_bounces = 3
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 720
+    scene.render.resolution_x = 1600
+    scene.render.resolution_y = 900
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "AgX"

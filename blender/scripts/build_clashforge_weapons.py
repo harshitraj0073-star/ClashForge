@@ -103,20 +103,29 @@ def make_pbr_material(
     freq_x: int = 4,
     freq_y: int = 4,
     normal_strength: float = 0.4,
-    size: int = 512,
+    size: int = 1024,
+    scratch_strength: float = 0.0,
 ) -> bpy.types.Material:
-    n_main = _tileable_fbm(size, octaves=4, seed=seed, freq_x=freq_x, freq_y=freq_y)
-    n_fine = _tileable_fbm(size, octaves=3, seed=seed + 51, freq_x=freq_x * 2, freq_y=freq_y * 2)
-    blend = np.clip(n_main * 0.68 + n_fine * 0.32, 0.0, 1.0)
+    n_main = _tileable_fbm(size, octaves=5, seed=seed, freq_x=freq_x, freq_y=freq_y)
+    n_fine = _tileable_fbm(size, octaves=4, seed=seed + 51, freq_x=freq_x * 2, freq_y=freq_y * 2)
+    blend = np.clip(n_main * 0.65 + n_fine * 0.35, 0.0, 1.0)
 
-    r = low_rgb[0] * (1.0 - blend) + hi_rgb[0] * blend
-    g = low_rgb[1] * (1.0 - blend) + hi_rgb[1] * blend
-    b = low_rgb[2] * (1.0 - blend) + hi_rgb[2] * blend
+    if scratch_strength > 0.0:
+        # Subtle micro-scratches / anisotropic forged steel wear lines
+        sc = _tileable_fbm(size, octaves=3, seed=seed + 131, freq_x=freq_x * 3, freq_y=max(2, freq_y))
+        scratch_mask = np.clip((sc - 0.68) * 3.5, 0.0, 1.0) * scratch_strength
+        blend = np.clip(blend + scratch_mask * 0.25, 0.0, 1.0)
+
+    # Subtle micro-AO darkening in recessed pores/grooves
+    ao = np.clip(0.86 + blend * 0.14, 0.82, 1.0)
+    r = (low_rgb[0] * (1.0 - blend) + hi_rgb[0] * blend) * ao
+    g = (low_rgb[1] * (1.0 - blend) + hi_rgb[1] * blend) * ao
+    b = (low_rgb[2] * (1.0 - blend) + hi_rgb[2] * blend) * ao
     alb = np.stack([r, g, b, np.ones_like(r)], axis=-1)
 
-    rough = rough_min + (rough_max - rough_min) * (1.0 - blend * 0.7)
+    rough = rough_min + (rough_max - rough_min) * (1.0 - blend * 0.72)
     rgh = np.stack([rough, rough, rough, np.ones_like(rough)], axis=-1)
-    nrm = _height_to_normal(blend, strength=3.0)
+    nrm = _height_to_normal(blend, strength=3.6)
 
     img_a = _pack_rgba(f"{name}_albedo", alb, "sRGB")
     img_r = _pack_rgba(f"{name}_roughness", rgh, "Non-Color")
@@ -150,18 +159,19 @@ def make_pbr_material(
 def build_materials() -> dict[str, bpy.types.Material]:
     mats: dict[str, bpy.types.Material] = {}
 
-    # 1. Brushed forged steel (directional brush streaks)
+    # 1. Brushed forged steel (directional brush streaks + subtle micro-scratches)
     mats["steel"] = make_pbr_material(
         "mat_forged_steel",
-        low_rgb=(0.48, 0.51, 0.55),
-        hi_rgb=(0.76, 0.79, 0.83),
+        low_rgb=(0.50, 0.53, 0.57),
+        hi_rgb=(0.79, 0.82, 0.86),
         metallic=0.90,
-        rough_min=0.20,
-        rough_max=0.36,
+        rough_min=0.18,
+        rough_max=0.35,
         seed=11,
-        freq_x=16,
+        freq_x=18,
         freq_y=3,
-        normal_strength=0.28,
+        normal_strength=0.32,
+        scratch_strength=0.75,
     )
 
     # 2. Dark hammered wrought iron
@@ -422,16 +432,18 @@ def build_sword(mats: dict[str, bpy.types.Material], col: bpy.types.Collection) 
     add_box(bm, (0.0, 0.0, 0.092), (0.032, 0.039, 0.012), M_TEAM, bevel=0.0015)
 
     # Ribbed dark leather wrapped grip (z = -0.08 to +0.08m, centered at origin 0,0,0)
-    add_cylinder(bm, (0.0, 0.0, 0.0), 0.0165, 0.0185, 0.165, M_LEATHER, segments=12)
-    for gz in (-0.052, -0.018, 0.018, 0.052):
-        add_cylinder(bm, (0.0, 0.0, gz), 0.0195, 0.0195, 0.010, M_LEATHER, segments=12)
-    # Center bronze grip ring
-    add_cylinder(bm, (0.0, 0.0, 0.0), 0.0205, 0.0205, 0.014, M_BRONZE, segments=12)
+    add_cylinder(bm, (0.0, 0.0, 0.0), 0.0165, 0.0185, 0.165, M_LEATHER, segments=16)
+    for gz in (-0.064, -0.044, -0.024, 0.024, 0.044, 0.064):
+        add_cylinder(bm, (0.0, 0.0, gz), 0.0200, 0.0200, 0.009, M_LEATHER, segments=16)
+    # Center bronze grip ring + pommel/guard ferrules
+    add_cylinder(bm, (0.0, 0.0, 0.0), 0.0212, 0.0212, 0.016, M_BRONZE, segments=16)
+    add_cylinder(bm, (0.0, 0.0, 0.078), 0.0205, 0.0225, 0.012, M_BRONZE, segments=16)
+    add_cylinder(bm, (0.0, 0.0, -0.082), 0.0215, 0.0195, 0.014, M_BRONZE, segments=16)
 
     # Heavy faceted wheel pommel (z = -0.118m) with team_accent medallion
-    add_cylinder(bm, (0.0, 0.0, -0.116), 0.034, 0.034, 0.026, M_BRONZE, segments=10, rot_euler=(math.pi * 0.5, 0.0, 0.0))
-    add_cylinder(bm, (0.0, 0.0, -0.116), 0.021, 0.021, 0.030, M_TEAM, segments=10, rot_euler=(math.pi * 0.5, 0.0, 0.0))
-    add_cylinder(bm, (0.0, 0.0, -0.148), 0.009, 0.014, 0.014, M_IRON, segments=8)
+    add_cylinder(bm, (0.0, 0.0, -0.116), 0.035, 0.035, 0.026, M_BRONZE, segments=14, rot_euler=(math.pi * 0.5, 0.0, 0.0))
+    add_cylinder(bm, (0.0, 0.0, -0.116), 0.022, 0.022, 0.031, M_TEAM, segments=14, rot_euler=(math.pi * 0.5, 0.0, 0.0))
+    add_cylinder(bm, (0.0, 0.0, -0.150), 0.009, 0.015, 0.016, M_IRON, segments=10)
 
     return finalize_multi_mesh("mesh_sword", bm, mat_list, col, uv_scale=2.2)
 
@@ -450,10 +462,10 @@ def build_shield(mats: dict[str, bpy.types.Material], col: bpy.types.Collection)
     # Build smooth horizontally curved heater/kite shield body
     # Rows from top (z = +0.36) to bottom tip (z = -0.48) => 0.84m tall
     # Max width 0.60m (half_w = 0.30m)
-    rows = 10
-    cols = 8
-    curve_radius = 1.05
-    thickness = 0.026
+    rows = 14
+    cols = 12
+    curve_radius = 1.02
+    thickness = 0.028
     x_offset = 0.075  # rear straps sit at x = 0.0, shield body sits forward at x ~ 0.075m
 
     def shield_half_width(v_frac: float) -> float:
@@ -569,9 +581,12 @@ def build_war_hammer(mats: dict[str, bpy.types.Material], col: bpy.types.Collect
     # Hammered iron reinforcing ferrules & langets along the upper shaft
     for fz in (-0.115, 0.115, 0.345, 0.535, 0.72):
         add_cylinder(bm, (0.0, 0.0, fz), 0.0275, 0.0275, 0.024, M_IRON, segments=8)
-    # Side iron langet straps reinforcing socket-to-shaft junction
-    add_box(bm, (0.0, 0.027, 0.72), (0.022, 0.008, 0.28), M_IRON, bevel=0.002)
-    add_box(bm, (0.0, -0.027, 0.72), (0.022, 0.008, 0.28), M_IRON, bevel=0.002)
+    # Side iron langet straps with forged rivets reinforcing socket-to-shaft junction
+    add_box(bm, (0.0, 0.027, 0.72), (0.024, 0.009, 0.30), M_IRON, bevel=0.002)
+    add_box(bm, (0.0, -0.027, 0.72), (0.024, 0.009, 0.30), M_IRON, bevel=0.002)
+    for rz in (0.60, 0.68, 0.76):
+        add_uv_sphere(bm, (0.0, 0.033, rz), 0.0065, M_BRONZE, scale_vec=(1.0, 0.6, 1.0), segments=8, rings=4)
+        add_uv_sphere(bm, (0.0, -0.033, rz), 0.0065, M_BRONZE, scale_vec=(1.0, 0.6, 1.0), segments=8, rings=4)
 
     # Heavy flared iron butt-cap & bottom spike (z = -0.38 to -0.45m)
     add_cylinder(bm, (0.0, 0.0, -0.395), 0.031, 0.024, 0.045, M_BRONZE, segments=8)
@@ -687,8 +702,8 @@ def setup_proof_studio(studio_col: bpy.types.Collection) -> dict[str, bpy.types.
     scene.cycles.samples = 24
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 6
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 720
+    scene.render.resolution_x = 1600
+    scene.render.resolution_y = 900
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"

@@ -19,11 +19,14 @@ export interface FighterMeshProps {
   stateRef: React.MutableRefObject<FighterState>;
   /** Client-only hit-stop freeze signal (seconds remaining). */
   hitStopRef: React.MutableRefObject<number>;
+  /** Optional Heraldry palette hex color overriding default slot color. */
+  teamColor?: string;
 }
 
 const FIGHTER_MODEL_URL = "/models/fighter.glb";
 const SWORD_SHIELD_URL = "/models/sword_shield.glb";
 const WAR_HAMMER_URL = "/models/war_hammer.glb";
+const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb";
 
 const TEAM_COLORS = {
   0: { primary: "#0284c7", ring: "#0284c7" }, // Royal Cobalt
@@ -44,7 +47,7 @@ type BaseClipName =
   | "death"
   | "victory";
 
-type ClipName = BaseClipName | `hm_${BaseClipName}`;
+type ClipName = BaseClipName | `hm_${BaseClipName}` | `bx_${BaseClipName}` | "bx_walk_back";
 
 const ONCE_CLIPS = new Set<ClipName>([
   "death",
@@ -57,6 +60,11 @@ const ONCE_CLIPS = new Set<ClipName>([
   "hm_impact",
   "hm_slash_light",
   "hm_slash_heavy",
+  "bx_death",
+  "bx_parry",
+  "bx_impact",
+  "bx_slash_light",
+  "bx_slash_heavy",
 ]);
 
 interface ErrorBoundaryProps {
@@ -83,9 +91,9 @@ class FighterModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBound
   }
 }
 
-function GreyboxFighterFallback({ slot, stateRef, hitStopRef }: FighterMeshProps) {
+function GreyboxFighterFallback({ slot, stateRef, hitStopRef, teamColor }: FighterMeshProps) {
   const rootRef = useRef<Group>(null);
-  const colors = TEAM_COLORS[slot];
+  const primaryColor = teamColor ?? TEAM_COLORS[slot].primary;
   const capsuleLength = Math.max(0.4, FIGHTER_HEIGHT - FIGHTER_RADIUS * 2);
 
   useFrame(() => {
@@ -100,7 +108,7 @@ function GreyboxFighterFallback({ slot, stateRef, hitStopRef }: FighterMeshProps
     <group ref={rootRef} name={`fighter_fallback_slot_${slot}`}>
       <mesh position={[0, FIGHTER_HEIGHT * 0.5, 0]} castShadow receiveShadow>
         <capsuleGeometry args={[FIGHTER_RADIUS * 0.68, capsuleLength * 0.9, 8, 16]} />
-        <meshStandardMaterial color={colors.primary} roughness={0.45} metalness={0.35} />
+        <meshStandardMaterial color={primaryColor} roughness={0.45} metalness={0.35} />
       </mesh>
     </group>
   );
@@ -132,14 +140,20 @@ function prepareArmorMaterials(root: Object3D): void {
       if (!m) return m;
       const copy = m.clone() as MeshStandardMaterial;
       copy.toneMapped = true;
-      copy.metalness = Math.min(copy.metalness ?? 0.38, 0.38);
-      copy.roughness = 0.45;
+      // Preserve baked Paladin_MAT metallicRoughnessMap contrast (steel vs chainmail vs leather)
+      if (copy.roughnessMap || copy.metalnessMap) {
+        copy.metalness = 0.85;
+        copy.roughness = 1.0;
+      } else {
+        copy.metalness = Math.min(copy.metalness ?? 0.38, 0.38);
+        copy.roughness = 0.45;
+      }
       copy.color.set("#ffffff");
-      copy.envMapIntensity = 2.4;
+      copy.envMapIntensity = 2.0;
       if (copy.map) {
         copy.emissiveMap = copy.map;
         copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.32;
+        copy.emissiveIntensity = 0.12;
       }
       return copy;
     });
@@ -164,19 +178,17 @@ function prepareWeaponMaterials(root: Object3D, teamHex: string): void {
       const copy = m.clone() as MeshStandardMaterial;
       copy.toneMapped = true;
       copy.side = THREE.DoubleSide;
-      copy.envMapIntensity = 2.0;
-      copy.metalness = Math.min(copy.metalness ?? 0.5, 0.35);
-      copy.normalMap = null;
+      copy.envMapIntensity = 1.85;
       if (copy.map) {
         copy.emissiveMap = copy.map;
         copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.7;
+        copy.emissiveIntensity = 0.16;
       } else {
-        copy.emissive.copy(copy.color).multiplyScalar(0.5);
+        copy.emissive.copy(copy.color).multiplyScalar(0.18);
       }
       if (copy.name === "team_accent" || copy.name.startsWith("team_accent")) {
         copy.color.copy(teamColor);
-        copy.emissive.copy(teamColor).multiplyScalar(0.3);
+        copy.emissive.copy(teamColor).multiplyScalar(0.22);
       }
       return copy;
     });
@@ -184,10 +196,12 @@ function prepareWeaponMaterials(root: Object3D, teamHex: string): void {
   });
 }
 
-function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
+function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMeshProps) {
   const rootRef = useRef<Group>(null);
   const weaponAnchorRef = useRef<Group>(null);
   const shieldAnchorRef = useRef<Group>(null);
+  const gauntletRAnchorRef = useRef<Group>(null);
+  const gauntletLAnchorRef = useRef<Group>(null);
   const parryRingRef = useRef<Mesh>(null);
 
   const activeClipRef = useRef<ClipName | null>(null);
@@ -218,8 +232,10 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
   const fighterGltf = useGLTF(FIGHTER_MODEL_URL);
   const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
   const warHammerGltf = useGLTF(WAR_HAMMER_URL);
+  const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
 
-  const colors = TEAM_COLORS[slot];
+  const resolvedColor = teamColor ?? TEAM_COLORS[slot].primary;
+  const colors = { primary: resolvedColor, ring: resolvedColor };
 
   const rig = useMemo(() => {
     const knightRoot = cloneSkeleton(fighterGltf.scene);
@@ -234,7 +250,12 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
     prepareWeaponMaterials(whClone, colors.primary);
     const hammerObj = whClone.getObjectByName("mesh_war_hammer") ?? whClone;
 
-    [swordObj, shieldObj, hammerObj].forEach((o) => {
+    const gClone = gauntletsGltf.scene.clone(true);
+    prepareWeaponMaterials(gClone, colors.primary);
+    const gauntletRObj = gClone.getObjectByName("mesh_gauntlet_r") ?? null;
+    const gauntletLObj = gClone.getObjectByName("mesh_gauntlet_l") ?? null;
+
+    [swordObj, shieldObj, hammerObj, gauntletRObj, gauntletLObj].forEach((o) => {
       if (!o) return;
       o.removeFromParent();
       o.position.set(0, 0, 0);
@@ -242,6 +263,8 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
       o.scale.set(1, 1, 1);
     });
     hammerObj.visible = false;
+    if (gauntletRObj) gauntletRObj.visible = false;
+    if (gauntletLObj) gauntletLObj.visible = false;
 
     if (shieldObj) {
       shieldObj.updateMatrixWorld(true);
@@ -268,8 +291,25 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
     const lForeArm = findMixamoBone(knightRoot, "LeftForeArm");
     const lHand = findMixamoBone(knightRoot, "LeftHand");
 
-    return { knightRoot, swordObj, shieldObj, hammerObj, rHand, rForeArm, lForeArm, lHand };
-  }, [fighterGltf.scene, swordShieldGltf.scene, warHammerGltf.scene, colors.primary]);
+    return {
+      knightRoot,
+      swordObj,
+      shieldObj,
+      hammerObj,
+      gauntletRObj,
+      gauntletLObj,
+      rHand,
+      rForeArm,
+      lForeArm,
+      lHand,
+    };
+  }, [
+    fighterGltf.scene,
+    swordShieldGltf.scene,
+    warHammerGltf.scene,
+    gauntletsGltf.scene,
+    colors.primary,
+  ]);
 
   useEffect(() => {
     const mixer = new THREE.AnimationMixer(rig.knightRoot);
@@ -289,7 +329,13 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
     mixerRef.current = mixer;
     actionsRef.current = actions;
 
-    const initialClip: ClipName = stateRef.current.weapon === "war_hammer" ? "hm_idle" : "idle";
+    const initialWeapon = stateRef.current.weapon;
+    const initialClip: ClipName =
+      initialWeapon === "war_hammer"
+        ? "hm_idle"
+        : initialWeapon === "iron_gauntlets"
+          ? "bx_idle"
+          : "idle";
     const idleAction = actions[initialClip] ?? actions.idle;
     if (idleAction) {
       idleAction.reset().play();
@@ -319,12 +365,16 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
     if (hitStopRef.current > 0) return;
 
     const isHammer = f.weapon === "war_hammer";
-    rig.swordObj.visible = !isHammer;
-    if (rig.shieldObj) rig.shieldObj.visible = !isHammer;
+    const isGauntlets = f.weapon === "iron_gauntlets";
+    rig.swordObj.visible = !isHammer && !isGauntlets;
+    if (rig.shieldObj) rig.shieldObj.visible = !isHammer && !isGauntlets;
     rig.hammerObj.visible = isHammer;
+    if (rig.gauntletRObj) rig.gauntletRObj.visible = isGauntlets;
+    if (rig.gauntletLObj) rig.gauntletLObj.visible = isGauntlets;
 
     // Choose target mocap clip & playback timeScale from FighterActionState
     let baseClip: BaseClipName = "idle";
+    let customClipOverride: ClipName | null = null;
     let timeScale = 1.0;
     let forceRestart = false;
 
@@ -340,8 +390,13 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
           baseClip = rightDot > 0 ? "strafe_r" : "strafe_l";
           timeScale = 1.15;
         } else if (fwdDot < -0.5) {
-          baseClip = "walk";
-          timeScale = -1.1; // clean backstep
+          if (isGauntlets) {
+            customClipOverride = "bx_walk_back";
+            timeScale = 1.15;
+          } else {
+            baseClip = "walk";
+            timeScale = -1.1; // clean backstep
+          }
         } else {
           baseClip = Math.hypot(f.vx, f.vz) > 3.2 ? "run" : "walk";
           timeScale = 1.05;
@@ -359,9 +414,13 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
         baseClip = isHeavy ? "slash_heavy" : "slash_light";
         const spec = getWeaponDefinition(f.weapon).attacks[isHeavy ? "heavy" : "light"];
         const totalSec = (spec.startupMs + spec.activeMs + spec.recoveryMs) / 1000;
-        const resolvedClip: ClipName = isHammer ? `hm_${baseClip}` : baseClip;
+        const resolvedClip: ClipName = isHammer
+          ? `hm_${baseClip}`
+          : isGauntlets
+            ? `bx_${baseClip}`
+            : baseClip;
         const clipDur = actionsRef.current[resolvedClip]?.getClip().duration ?? 1.2;
-        timeScale = Math.max(0.8, Math.min(3.2, clipDur / Math.max(0.25, totalSec)));
+        timeScale = Math.max(0.8, Math.min(3.8, clipDur / Math.max(0.22, totalSec)));
         if (f.action === "ATTACK_STARTUP" && prevStateRef.current !== "ATTACK_STARTUP") {
           forceRestart = true;
         }
@@ -399,7 +458,9 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
         break;
     }
 
-    const targetClip: ClipName = isHammer ? `hm_${baseClip}` : baseClip;
+    const targetClip: ClipName =
+      customClipOverride ??
+      (isHammer ? `hm_${baseClip}` : isGauntlets ? `bx_${baseClip}` : baseClip);
     prevStateRef.current = f.action;
 
     const actions = actionsRef.current;
@@ -509,6 +570,37 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
       shieldAnchorRef.current.quaternion.slerp(s.qTarget, Math.min(1, delta * 18));
     }
 
+    if (isGauntlets) {
+      const mountGauntlet = (
+        anchor: Group | null,
+        foreArm: Bone | undefined,
+        hand: Bone | undefined,
+      ) => {
+        if (!anchor || !foreArm || !hand) return;
+        hand.getWorldPosition(s.vA);
+        foreArm.getWorldPosition(s.vB);
+        root.worldToLocal(s.vA);
+        root.worldToLocal(s.vB);
+        anchor.position.copy(s.vA);
+        s.vArmDir.subVectors(s.vA, s.vB);
+        if (s.vArmDir.lengthSq() > 1e-6) {
+          s.vShieldUp.copy(s.vArmDir).normalize(); // +Y = punch forward (knuckles)
+        } else {
+          s.vShieldUp.set(1, 0, 0);
+        }
+        s.vRight.crossVectors(s.vShieldUp, s.vUp);
+        if (s.vRight.lengthSq() < 1e-4) {
+          s.vRight.set(0, 0, 1);
+        }
+        s.vRight.normalize();
+        s.vFwd.crossVectors(s.vRight, s.vShieldUp).normalize();
+        s.mat.makeBasis(s.vRight, s.vShieldUp, s.vFwd);
+        anchor.quaternion.setFromRotationMatrix(s.mat);
+      };
+      mountGauntlet(gauntletRAnchorRef.current, rig.rForeArm, rig.rHand);
+      mountGauntlet(gauntletLAnchorRef.current, rig.lForeArm, rig.lHand);
+    }
+
     if (parryRingRef.current) {
       parryRingRef.current.visible = f.action === "PARRY_WINDOW";
     }
@@ -543,6 +635,18 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef }: FighterMeshProps) {
           <primitive object={rig.shieldObj} />
         </group>
       )}
+
+      {/* Unscaled world-meter oversized Iron Gauntlets (1:1 scale on both hands) */}
+      {rig.gauntletRObj && (
+        <group ref={gauntletRAnchorRef}>
+          <primitive object={rig.gauntletRObj} />
+        </group>
+      )}
+      {rig.gauntletLObj && (
+        <group ref={gauntletLAnchorRef}>
+          <primitive object={rig.gauntletLObj} />
+        </group>
+      )}
     </group>
   );
 }
@@ -560,3 +664,4 @@ export function FighterMesh(props: FighterMeshProps) {
 useGLTF.preload(FIGHTER_MODEL_URL);
 useGLTF.preload(SWORD_SHIELD_URL);
 useGLTF.preload(WAR_HAMMER_URL);
+useGLTF.preload(IRON_GAUNTLETS_URL);

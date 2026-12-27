@@ -58,7 +58,8 @@ export function SwingTrail({ slot, stateRef }: SwingTrailProps) {
     if (!mesh) return;
 
     const f = stateRef.current;
-    const isActive = f.action === "ATTACK_ACTIVE";
+    // Unarmed iron_gauntlets punches do not render a floating blade ribbon
+    const isActive = f.action === "ATTACK_ACTIVE" && f.weapon !== "iron_gauntlets";
     mesh.visible = isActive;
     if (!isActive) return;
 
