@@ -3,7 +3,8 @@ import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../constants/roomCode.js";
 
 const roomCodeRegex = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 
-export const WeaponIdSchema = z.enum(["sword_shield", "war_hammer", "iron_gauntlets"]);
+export const WeaponIdSchema = z.enum(["sword_shield", "great_sword", "iron_gauntlets"]);
+export const CharacterClassIdSchema = z.enum(["duelist", "vanguard", "juggernaut"]);
 export const AttackKindSchema = z.enum(["light", "heavy"]);
 export const MatchPhaseSchema = z.enum([
   "LOBBY",
@@ -52,6 +53,7 @@ export const PlayerInputSchema = z
     attackHeavy: z.boolean(),
     blockHeld: z.boolean(),
     dodge: z.boolean(),
+    skill: z.boolean().optional(),
   })
   .strict();
 
@@ -60,6 +62,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("CREATE_ROOM"),
       weapon: WeaponIdSchema.optional(),
+      classId: CharacterClassIdSchema.optional(),
     })
     .strict(),
   z
@@ -67,6 +70,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("JOIN_ROOM"),
       roomCode: RoomCodeSchema,
       weapon: WeaponIdSchema.optional(),
+      classId: CharacterClassIdSchema.optional(),
       reconnectToken: z.string().min(8).max(128).optional(),
     })
     .strict(),
@@ -74,6 +78,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("SELECT_WEAPON"),
       weapon: WeaponIdSchema,
+      classId: CharacterClassIdSchema.optional(),
     })
     .strict(),
   z
@@ -112,6 +117,7 @@ export const FighterStateSchema = z.object({
   id: z.string(),
   slot: z.union([z.literal(0), z.literal(1)]),
   weapon: WeaponIdSchema,
+  classId: CharacterClassIdSchema.default("vanguard"),
   x: z.number().finite(),
   z: z.number().finite(),
   vx: z.number().finite(),
@@ -121,6 +127,8 @@ export const FighterStateSchema = z.object({
   maxHp: z.number().finite(),
   stamina: z.number().finite(),
   maxStamina: z.number().finite(),
+  skillCooldownMs: z.number().finite().default(0),
+  skillActiveMs: z.number().finite().default(0),
   action: FighterActionStateSchema,
   actionTimerMs: z.number().finite(),
   actionDurationMs: z.number().finite(),
@@ -140,6 +148,7 @@ export const RoomPlayerInfoSchema = z.object({
   id: z.string(),
   slot: z.union([z.literal(0), z.literal(1)]),
   weapon: WeaponIdSchema,
+  classId: CharacterClassIdSchema.optional(),
   ready: z.boolean(),
   connected: z.boolean(),
   roundsWon: z.number().int(),

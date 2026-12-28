@@ -21,6 +21,7 @@ export class InputManager {
   private pendingLight = false;
   private pendingHeavy = false;
   private pendingDodge = false;
+  private pendingSkill = false;
   private seq = 0;
   private readonly target: HTMLElement | null;
   private readonly getKeybinds: () => KeybindSettings;
@@ -71,6 +72,7 @@ export class InputManager {
         attackHeavy: false,
         blockHeld: false,
         dodge: false,
+        skill: false,
       };
     }
 
@@ -100,12 +102,14 @@ export class InputManager {
       attackHeavy: this.pendingHeavy,
       blockHeld: blockDown,
       dodge: this.pendingDodge,
+      skill: this.pendingSkill,
     };
 
     // Consume one-shot edge triggers.
     this.pendingLight = false;
     this.pendingHeavy = false;
     this.pendingDodge = false;
+    this.pendingSkill = false;
 
     return input;
   }
@@ -136,6 +140,9 @@ export class InputManager {
     }
     if (matchesKeybind(e.code, binds.heavy) && !e.repeat) {
       this.pendingHeavy = true;
+    }
+    if (matchesKeybind(e.code, binds.skill) && !e.repeat) {
+      this.pendingSkill = true;
     }
     this.keys.add(e.code);
   };
@@ -178,5 +185,6 @@ export class InputManager {
     this.pendingLight = false;
     this.pendingHeavy = false;
     this.pendingDodge = false;
+    this.pendingSkill = false;
   }
 }

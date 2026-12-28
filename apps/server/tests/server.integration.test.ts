@@ -125,7 +125,7 @@ describe("Clashforge raw ws server integration", () => {
     const joinedP = c2.waitFor<Extract<ServerMessage, { type: "ROOM_JOINED" }>>(
       (m) => m.type === "ROOM_JOINED",
     );
-    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "war_hammer" });
+    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "great_sword" });
     const joined = await joinedP;
     expect(joined.slot).toBe(1);
 
@@ -168,7 +168,7 @@ describe("Clashforge raw ws server integration", () => {
     const joinedP = c2.waitFor<Extract<ServerMessage, { type: "ROOM_JOINED" }>>(
       (m) => m.type === "ROOM_JOINED",
     );
-    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "war_hammer" });
+    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "great_sword" });
     const joined = await joinedP;
 
     // Both swap/confirm weapons & ready
@@ -176,7 +176,7 @@ describe("Clashforge raw ws server integration", () => {
       (m) => m.type === "ROUND_START",
     );
     c1.send({ type: "SELECT_WEAPON", weapon: "sword_shield" });
-    c2.send({ type: "SELECT_WEAPON", weapon: "war_hammer" });
+    c2.send({ type: "SELECT_WEAPON", weapon: "great_sword" });
     c1.send({ type: "SET_READY", ready: true });
     c2.send({ type: "SET_READY", ready: true });
     const roundStart = await startP1;
@@ -245,7 +245,7 @@ describe("Clashforge raw ws server integration", () => {
     const joinedP = c2.waitFor<Extract<ServerMessage, { type: "ROOM_JOINED" }>>(
       (m) => m.type === "ROOM_JOINED",
     );
-    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "war_hammer" });
+    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "great_sword" });
     await joinedP;
 
     const roundStartP = c1.waitFor<Extract<ServerMessage, { type: "ROUND_START" }>>(

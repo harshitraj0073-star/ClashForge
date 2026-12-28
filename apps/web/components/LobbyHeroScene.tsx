@@ -4,18 +4,34 @@ import React, { Component, Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import type { Bone, Group, Mesh, MeshStandardMaterial, Object3D } from "three";
+import type { Group } from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { WeaponId } from "@clashforge/shared";
+import type { CharacterClassId, WeaponId } from "@clashforge/shared";
+import { attachWeaponsToRig, prepareCharacterMaterials } from "@/game/scene/attachWeapons";
 
-const FIGHTER_MODEL_URL = "/models/fighter.glb";
+const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
+  duelist: "/models/fighter_duelist.glb?v=a100",
+  vanguard: "/models/fighter.glb?v=a100",
+  juggernaut: "/models/fighter_juggernaut.glb?v=a100",
+};
 const SWORD_SHIELD_URL = "/models/sword_shield.glb";
-const WAR_HAMMER_URL = "/models/war_hammer.glb";
+const GREAT_SWORD_URL = "/models/great_sword.glb";
 const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb";
 
 interface LobbyHeroSceneProps {
   weapon: WeaponId;
   heraldryColor: string;
+  classId?: CharacterClassId;
+}
+
+const DEFAULT_HERO_YAW = -Math.PI * 0.58;
+const DEFAULT_CAMERA_Z = 5.25;
+const MIN_CAMERA_Z = 2.8;
+const MAX_CAMERA_Z = 6.8;
+
+interface LobbyKnightInternalProps extends LobbyHeroSceneProps {
+  yawRef: React.MutableRefObject<number>;
+  userRotatedRef: React.MutableRefObject<boolean>;
 }
 
 interface BoundaryProps {
@@ -36,105 +52,14 @@ class LobbyCanvasErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
-function findMixamoBone(root: Object3D, suffix: string): Bone | undefined {
-  const target = `mixamorig${suffix}`.toLowerCase();
-  const targetColon = `mixamorig:${suffix}`.toLowerCase();
-  let found: Bone | undefined;
-  root.traverse((obj) => {
-    if (found) return;
-    const n = obj.name.toLowerCase();
-    if (n === target || n === targetColon) {
-      found = obj as Bone;
-    }
-  });
-  return found;
-}
-
-function tintTeamAccent(root: Object3D | null, hex: string): void {
-  if (!root) return;
-  const col = new THREE.Color(hex);
-  root.traverse((obj) => {
-    if (!(obj as Mesh).isMesh) return;
-    const mesh = obj as Mesh;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    mats.forEach((m) => {
-      const std = m as MeshStandardMaterial | null;
-      if (std && (std.name === "team_accent" || std.name.startsWith("team_accent"))) {
-        std.color.copy(col);
-        std.emissive.copy(col).multiplyScalar(0.22);
-      }
-    });
-  });
-}
-
-function prepareLobbyArmor(root: Object3D): void {
-  root.traverse((obj) => {
-    if (!(obj as Mesh).isMesh) return;
-    const mesh = obj as Mesh;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const cloned = mats.map((m) => {
-      if (!m) return m;
-      const copy = m.clone() as MeshStandardMaterial;
-      copy.toneMapped = true;
-      if (copy.roughnessMap || copy.metalnessMap) {
-        copy.metalness = 0.85;
-        copy.roughness = 1.0;
-      } else {
-        copy.metalness = 0.38;
-        copy.roughness = 0.45;
-      }
-      copy.color.set("#ffffff");
-      copy.envMapIntensity = 2.0;
-      if (copy.map) {
-        copy.emissiveMap = copy.map;
-        copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.12;
-      }
-      return copy;
-    });
-    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
-  });
-}
-
-function prepareLobbyWeapon(root: Object3D, hex: string): void {
-  const teamCol = new THREE.Color(hex);
-  root.traverse((obj) => {
-    if (!(obj as Mesh).isMesh) return;
-    const mesh = obj as Mesh;
-    mesh.visible = true;
-    mesh.frustumCulled = false;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const cloned = mats.map((m) => {
-      if (!m) return m;
-      const copy = m.clone() as MeshStandardMaterial;
-      copy.toneMapped = true;
-      copy.side = THREE.DoubleSide;
-      copy.envMapIntensity = 1.85;
-      if (copy.map) {
-        copy.emissiveMap = copy.map;
-        copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.16;
-      }
-      if (copy.name === "team_accent" || copy.name.startsWith("team_accent")) {
-        copy.color.copy(teamCol);
-        copy.emissive.copy(teamCol).multiplyScalar(0.22);
-      }
-      return copy;
-    });
-    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
-  });
-}
-
-function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
+function LobbyKnight({
+  weapon,
+  heraldryColor,
+  classId = "vanguard",
+  yawRef,
+  userRotatedRef,
+}: LobbyKnightInternalProps) {
   const turntableRef = useRef<Group>(null);
-  const weaponAnchorRef = useRef<Group>(null);
-  const shieldAnchorRef = useRef<Group>(null);
-  const gauntletRAnchorRef = useRef<Group>(null);
-  const gauntletLAnchorRef = useRef<Group>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionsRef = useRef<{
     idle?: THREE.AnimationAction;
@@ -143,96 +68,34 @@ function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
   }>({});
   const activeClipRef = useRef<"idle" | "hm_idle" | "bx_idle" | null>(null);
 
-  const fighterGltf = useGLTF(FIGHTER_MODEL_URL);
+  const fighterGltf = useGLTF(CLASS_MODEL_URLS[classId]);
   const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
-  const warHammerGltf = useGLTF(WAR_HAMMER_URL);
+  const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
   const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
-
-  const s = useMemo(
-    () => ({
-      vA: new THREE.Vector3(),
-      vB: new THREE.Vector3(),
-      vArmDir: new THREE.Vector3(),
-      vUp: new THREE.Vector3(0, 1, 0),
-      vShieldUp: new THREE.Vector3(),
-      vFwd: new THREE.Vector3(),
-      vRight: new THREE.Vector3(),
-      mat: new THREE.Matrix4(),
-      qWorld: new THREE.Quaternion(),
-      qRootInv: new THREE.Quaternion(),
-      qTarget: new THREE.Quaternion(),
-      qWeaponOff: new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(Math.PI * 0.46, 0, -Math.PI * 0.5),
-      ),
-    }),
-    [],
-  );
 
   const rig = useMemo(() => {
     const knightRoot = cloneSkeleton(fighterGltf.scene);
-    prepareLobbyArmor(knightRoot);
-
-    const ssClone = swordShieldGltf.scene.clone(true);
-    prepareLobbyWeapon(ssClone, "#0284c7");
-    const swordObj = ssClone.getObjectByName("mesh_sword") ?? ssClone;
-    const shieldObj = ssClone.getObjectByName("mesh_shield") ?? null;
-
-    const whClone = warHammerGltf.scene.clone(true);
-    prepareLobbyWeapon(whClone, "#0284c7");
-    const hammerObj = whClone.getObjectByName("mesh_war_hammer") ?? whClone;
-
-    const gClone = gauntletsGltf.scene.clone(true);
-    prepareLobbyWeapon(gClone, "#0284c7");
-    const gauntletRObj = gClone.getObjectByName("mesh_gauntlet_r") ?? null;
-    const gauntletLObj = gClone.getObjectByName("mesh_gauntlet_l") ?? null;
-
-    [swordObj, shieldObj, hammerObj, gauntletRObj, gauntletLObj].forEach((o) => {
-      if (!o) return;
-      o.removeFromParent();
-      o.position.set(0, 0, 0);
-      o.rotation.set(0, 0, 0);
-      o.scale.set(1, 1, 1);
-    });
-
-    if (shieldObj) {
-      shieldObj.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(shieldObj);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
-      const sc = size.y > 0.78 ? 0.78 / size.y : 1;
-      shieldObj.scale.setScalar(sc);
-      shieldObj.position.set(-box.min.x * sc + 0.04, -center.y * sc, -center.z * sc);
-    }
-
-    const rHand = findMixamoBone(knightRoot, "RightHand");
-    const rForeArm = findMixamoBone(knightRoot, "RightForeArm");
-    const lForeArm = findMixamoBone(knightRoot, "LeftForeArm");
-    const lHand = findMixamoBone(knightRoot, "LeftHand");
-
-    return {
+    prepareCharacterMaterials(knightRoot);
+    const weapons = attachWeaponsToRig({
       knightRoot,
-      swordObj,
-      shieldObj,
-      hammerObj,
-      gauntletRObj,
-      gauntletLObj,
-      rHand,
-      rForeArm,
-      lForeArm,
-      lHand,
-    };
-  }, [fighterGltf.scene, swordShieldGltf.scene, warHammerGltf.scene, gauntletsGltf.scene]);
+      swordShieldScene: swordShieldGltf.scene,
+      greatSwordScene: greatSwordGltf.scene,
+      gauntletsScene: gauntletsGltf.scene,
+      classId,
+      teamColor: "#0284c7",
+    });
+    return { knightRoot, weapons };
+  }, [fighterGltf.scene, swordShieldGltf.scene, greatSwordGltf.scene, gauntletsGltf.scene, classId]);
 
   // Live heraldry color update without rebuilding rig
   useEffect(() => {
-    tintTeamAccent(rig.swordObj, heraldryColor);
-    tintTeamAccent(rig.shieldObj, heraldryColor);
-    tintTeamAccent(rig.hammerObj, heraldryColor);
-    tintTeamAccent(rig.gauntletRObj, heraldryColor);
-    tintTeamAccent(rig.gauntletLObj, heraldryColor);
+    rig.weapons.setTeamColor(heraldryColor);
   }, [rig, heraldryColor]);
+
+  // Live active weapon visibility toggle
+  useEffect(() => {
+    rig.weapons.setActiveWeapon(weapon);
+  }, [rig, weapon]);
 
   // Strict Mode safe mixer creation & cleanup inside useEffect
   useEffect(() => {
@@ -253,7 +116,7 @@ function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
     actionsRef.current = actions;
 
     const initial: "idle" | "hm_idle" | "bx_idle" =
-      weapon === "war_hammer"
+      weapon === "great_sword"
         ? "hm_idle"
         : weapon === "iron_gauntlets"
           ? "bx_idle"
@@ -277,7 +140,7 @@ function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
   // Smoothly cross-fade idle clip when weapon changes
   useEffect(() => {
     const target: "idle" | "hm_idle" | "bx_idle" =
-      weapon === "war_hammer"
+      weapon === "great_sword"
         ? "hm_idle"
         : weapon === "iron_gauntlets"
           ? "bx_idle"
@@ -294,114 +157,23 @@ function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
     activeClipRef.current = target;
   }, [weapon]);
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
     const root = turntableRef.current;
     if (!root) return;
     const dt = Math.min(delta, 0.05);
 
-    // Gentle heroic turntable rotation
-    root.rotation.y += dt * 0.28;
+    // Smooth 360° turntable: gentle heroic sway until the user grabs & rotates
+    if (userRotatedRef.current) {
+      const diff = yawRef.current - root.rotation.y;
+      root.rotation.y += diff * Math.min(1, dt * 14);
+    } else {
+      const target = DEFAULT_HERO_YAW + Math.sin(state.clock.elapsedTime * 0.45) * 0.24;
+      root.rotation.y = target;
+      yawRef.current = target;
+    }
 
-    const isHammer = weapon === "war_hammer";
-    const isGauntlets = weapon === "iron_gauntlets";
-    rig.swordObj.visible = !isHammer && !isGauntlets;
-    if (rig.shieldObj) rig.shieldObj.visible = !isHammer && !isGauntlets;
-    rig.hammerObj.visible = isHammer;
-    if (rig.gauntletRObj) rig.gauntletRObj.visible = isGauntlets;
-    if (rig.gauntletLObj) rig.gauntletLObj.visible = isGauntlets;
-
+    rig.weapons.setActiveWeapon(weapon);
     mixerRef.current?.update(dt);
-    root.updateMatrixWorld(true);
-    root.getWorldQuaternion(s.qRootInv).invert();
-
-    if (rig.rHand && weaponAnchorRef.current) {
-      rig.rHand.getWorldPosition(s.vA);
-      if (isHammer && rig.lHand) {
-        rig.lHand.getWorldPosition(s.vB);
-        root.worldToLocal(s.vA);
-        root.worldToLocal(s.vB);
-        weaponAnchorRef.current.position.copy(s.vB).lerp(s.vA, 0.62);
-        s.vArmDir.subVectors(s.vA, s.vB);
-        if (s.vArmDir.lengthSq() > 1e-6) {
-          s.vShieldUp.copy(s.vArmDir).normalize();
-        } else {
-          s.vShieldUp.set(0.3, 0.95, 0).normalize();
-        }
-        s.vFwd.set(1, 0, 0);
-        s.vRight.crossVectors(s.vShieldUp, s.vFwd);
-        if (s.vRight.lengthSq() < 1e-4) s.vRight.set(0, 0, 1);
-        s.vRight.normalize();
-        s.vFwd.crossVectors(s.vRight, s.vShieldUp).normalize();
-        s.mat.makeBasis(s.vRight, s.vShieldUp, s.vFwd);
-        weaponAnchorRef.current.quaternion.setFromRotationMatrix(s.mat);
-      } else {
-        rig.rHand.getWorldQuaternion(s.qWorld);
-        if (rig.rForeArm) {
-          rig.rForeArm.getWorldPosition(s.vB);
-          s.vB.subVectors(s.vA, s.vB).normalize().multiplyScalar(0.05);
-          s.vA.add(s.vB);
-        }
-        root.worldToLocal(s.vA);
-        weaponAnchorRef.current.position.copy(s.vA);
-        weaponAnchorRef.current.quaternion
-          .copy(s.qRootInv)
-          .multiply(s.qWorld)
-          .multiply(s.qWeaponOff);
-      }
-    }
-
-    if (rig.lForeArm && shieldAnchorRef.current) {
-      rig.lForeArm.getWorldPosition(s.vA);
-      root.worldToLocal(s.vA);
-      if (rig.lHand) {
-        rig.lHand.getWorldPosition(s.vB);
-        root.worldToLocal(s.vB);
-      } else {
-        s.vB.copy(s.vA).addScaledVector(s.vUp, -0.25);
-      }
-      shieldAnchorRef.current.position.copy(s.vA).lerp(s.vB, 0.5);
-      s.vArmDir.subVectors(s.vB, s.vA);
-      if (s.vArmDir.lengthSq() > 1e-6) {
-        s.vRight.copy(s.vArmDir).normalize();
-      } else {
-        s.vRight.set(0.5, 0, 0.86).normalize();
-      }
-      s.vFwd.crossVectors(s.vUp, s.vRight);
-      if (s.vFwd.lengthSq() < 1e-4) s.vFwd.set(0.85, 0, -0.52);
-      s.vFwd.normalize();
-      s.vShieldUp.crossVectors(s.vRight, s.vFwd).normalize();
-      s.mat.makeBasis(s.vFwd, s.vShieldUp, s.vRight);
-      s.qTarget.setFromRotationMatrix(s.mat);
-      shieldAnchorRef.current.quaternion.copy(s.qTarget);
-    }
-    if (isGauntlets) {
-      const mountGauntlet = (
-        anchor: Group | null,
-        foreArm: Bone | undefined,
-        hand: Bone | undefined,
-      ) => {
-        if (!anchor || !foreArm || !hand) return;
-        hand.getWorldPosition(s.vA);
-        foreArm.getWorldPosition(s.vB);
-        root.worldToLocal(s.vA);
-        root.worldToLocal(s.vB);
-        anchor.position.copy(s.vA);
-        s.vArmDir.subVectors(s.vA, s.vB);
-        if (s.vArmDir.lengthSq() > 1e-6) {
-          s.vShieldUp.copy(s.vArmDir).normalize();
-        } else {
-          s.vShieldUp.set(1, 0, 0);
-        }
-        s.vRight.crossVectors(s.vShieldUp, s.vUp);
-        if (s.vRight.lengthSq() < 1e-4) s.vRight.set(0, 0, 1);
-        s.vRight.normalize();
-        s.vFwd.crossVectors(s.vRight, s.vShieldUp).normalize();
-        s.mat.makeBasis(s.vRight, s.vShieldUp, s.vFwd);
-        anchor.quaternion.setFromRotationMatrix(s.mat);
-      };
-      mountGauntlet(gauntletRAnchorRef.current, rig.rForeArm, rig.rHand);
-      mountGauntlet(gauntletLAnchorRef.current, rig.lForeArm, rig.lHand);
-    }
   });
 
   return (
@@ -412,25 +184,6 @@ function LobbyKnight({ weapon, heraldryColor }: LobbyHeroSceneProps) {
         <meshBasicMaterial color={heraldryColor} transparent opacity={0.85} />
       </mesh>
       <primitive object={rig.knightRoot} />
-      <group ref={weaponAnchorRef}>
-        <primitive object={rig.swordObj} />
-        <primitive object={rig.hammerObj} />
-      </group>
-      {rig.shieldObj && (
-        <group ref={shieldAnchorRef}>
-          <primitive object={rig.shieldObj} />
-        </group>
-      )}
-      {rig.gauntletRObj && (
-        <group ref={gauntletRAnchorRef}>
-          <primitive object={rig.gauntletRObj} />
-        </group>
-      )}
-      {rig.gauntletLObj && (
-        <group ref={gauntletLAnchorRef}>
-          <primitive object={rig.gauntletLObj} />
-        </group>
-      )}
     </group>
   );
 }
@@ -461,17 +214,67 @@ function SunlitPedestal() {
   );
 }
 
-function LobbyCameraRig() {
+function LobbyCameraRig({ zoomRef }: { zoomRef: React.MutableRefObject<number> }) {
   const { camera } = useThree();
   useEffect(() => {
-    camera.position.set(0, 1.32, 5.25);
+    camera.position.set(0, 1.32, DEFAULT_CAMERA_Z);
     camera.lookAt(0, 0.92, 0);
     camera.updateProjectionMatrix();
   }, [camera]);
+  useFrame((_state, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const targetZ = zoomRef.current;
+    const t = targetZ - camera.position.z;
+    if (Math.abs(t) > 0.001) {
+      camera.position.z += t * Math.min(1, dt * 10);
+      const zoomFactor = THREE.MathUtils.clamp(
+        (DEFAULT_CAMERA_Z - camera.position.z) / (DEFAULT_CAMERA_Z - MIN_CAMERA_Z),
+        0,
+        1,
+      );
+      camera.position.y = THREE.MathUtils.lerp(1.32, 1.18, zoomFactor);
+      camera.lookAt(0, THREE.MathUtils.lerp(0.92, 1.05, zoomFactor), 0);
+    }
+  });
   return null;
 }
 
-export function LobbyHeroScene({ weapon, heraldryColor }: LobbyHeroSceneProps) {
+export function LobbyHeroScene({ weapon, heraldryColor, classId = "vanguard" }: LobbyHeroSceneProps) {
+  const yawRef = useRef<number>(DEFAULT_HERO_YAW);
+  const userRotatedRef = useRef<boolean>(false);
+  const zoomRef = useRef<number>(DEFAULT_CAMERA_Z);
+  const dragRef = useRef<{ active: boolean; lastX: number }>({ active: false, lastX: 0 });
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current = { active: true, lastX: e.clientX };
+    userRotatedRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.lastX;
+    dragRef.current.lastX = e.clientX;
+    yawRef.current += dx * 0.011;
+  };
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current.active = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    zoomRef.current = THREE.MathUtils.clamp(
+      zoomRef.current + e.deltaY * 0.0025,
+      MIN_CAMERA_Z,
+      MAX_CAMERA_Z,
+    );
+  };
+  const handleDoubleClick = () => {
+    yawRef.current = DEFAULT_HERO_YAW;
+    zoomRef.current = DEFAULT_CAMERA_Z;
+    userRotatedRef.current = false;
+  };
+
   const fallback = (
     <div
       className="h-full w-full"
@@ -484,7 +287,15 @@ export function LobbyHeroScene({ weapon, heraldryColor }: LobbyHeroSceneProps) {
 
   return (
     <LobbyCanvasErrorBoundary fallback={fallback}>
-      <div className="h-full w-full bg-[#c7d8e8]">
+      <div
+        className="h-full w-full cursor-grab select-none bg-[#c7d8e8] active:cursor-grabbing"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        onDoubleClick={handleDoubleClick}
+      >
         <Canvas
           shadows="percentage"
           dpr={[1, 1.5]}
@@ -494,9 +305,9 @@ export function LobbyHeroScene({ weapon, heraldryColor }: LobbyHeroSceneProps) {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
-          camera={{ fov: 38, near: 0.1, far: 80, position: [0, 1.32, 5.25] }}
+          camera={{ fov: 38, near: 0.1, far: 80, position: [0, 1.32, DEFAULT_CAMERA_Z] }}
         >
-          <LobbyCameraRig />
+          <LobbyCameraRig zoomRef={zoomRef} />
           <color attach="background" args={["#c7d8e8"]} />
           <fog attach="fog" args={["#dfd4c2", 9, 32]} />
 
@@ -545,7 +356,14 @@ export function LobbyHeroScene({ weapon, heraldryColor }: LobbyHeroSceneProps) {
 
           <SunlitPedestal />
           <Suspense fallback={null}>
-            <LobbyKnight weapon={weapon} heraldryColor={heraldryColor} />
+            <LobbyKnight
+              key={classId}
+              weapon={weapon}
+              heraldryColor={heraldryColor}
+              classId={classId}
+              yawRef={yawRef}
+              userRotatedRef={userRotatedRef}
+            />
           </Suspense>
         </Canvas>
       </div>
@@ -553,7 +371,9 @@ export function LobbyHeroScene({ weapon, heraldryColor }: LobbyHeroSceneProps) {
   );
 }
 
-useGLTF.preload(FIGHTER_MODEL_URL);
+useGLTF.preload(CLASS_MODEL_URLS.duelist);
+useGLTF.preload(CLASS_MODEL_URLS.vanguard);
+useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
 useGLTF.preload(SWORD_SHIELD_URL);
-useGLTF.preload(WAR_HAMMER_URL);
+useGLTF.preload(GREAT_SWORD_URL);
 useGLTF.preload(IRON_GAUNTLETS_URL);

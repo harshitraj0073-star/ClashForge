@@ -69,7 +69,7 @@ describe("Zod protocol schemas", () => {
 describe("AI practice bot", () => {
   it("produces valid PlayerInput structs across difficulties and engages in combat", () => {
     const bot = new AiPracticeBot("hard", 42);
-    let state = startMatch(createMatchState("human", "sword_shield", "bot", "war_hammer"));
+    let state = startMatch(createMatchState("human", "sword_shield", "bot", "great_sword"));
     state.phase = "ACTIVE";
     state.phaseTimerMs = 60_000;
 

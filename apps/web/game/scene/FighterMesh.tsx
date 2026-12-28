@@ -4,14 +4,16 @@ import React, { Component, Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import type { Bone, Group, Mesh, MeshStandardMaterial, Object3D } from "three";
+import type { Group, Mesh } from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   FIGHTER_HEIGHT,
   FIGHTER_RADIUS,
+  getCharacterClass,
   getWeaponDefinition,
 } from "@clashforge/shared";
-import type { FighterActionState, FighterState } from "@clashforge/shared";
+import type { CharacterClassId, FighterActionState, FighterState } from "@clashforge/shared";
+import { attachWeaponsToRig, prepareCharacterMaterials } from "@/game/scene/attachWeapons";
 
 export interface FighterMeshProps {
   slot: 0 | 1;
@@ -21,11 +23,17 @@ export interface FighterMeshProps {
   hitStopRef: React.MutableRefObject<number>;
   /** Optional Heraldry palette hex color overriding default slot color. */
   teamColor?: string;
+  /** Character class controlling which rigged GLB is displayed (default vanguard). */
+  classId?: CharacterClassId;
 }
 
-const FIGHTER_MODEL_URL = "/models/fighter.glb";
+const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
+  duelist: "/models/fighter_duelist.glb?v=a100",
+  vanguard: "/models/fighter.glb?v=a100",
+  juggernaut: "/models/fighter_juggernaut.glb?v=a100",
+};
 const SWORD_SHIELD_URL = "/models/sword_shield.glb";
-const WAR_HAMMER_URL = "/models/war_hammer.glb";
+const GREAT_SWORD_URL = "/models/great_sword.glb";
 const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb";
 
 const TEAM_COLORS = {
@@ -114,124 +122,20 @@ function GreyboxFighterFallback({ slot, stateRef, hitStopRef, teamColor }: Fight
   );
 }
 
-/** Matches Mixamo bone names whether GLTFLoader preserved colons or stripped them. */
-function findMixamoBone(root: Object3D, suffix: string): Bone | undefined {
-  const target = `mixamorig${suffix}`.toLowerCase();
-  const targetColon = `mixamorig:${suffix}`.toLowerCase();
-  let found: Bone | undefined;
-  root.traverse((obj) => {
-    if (found) return;
-    const n = obj.name.toLowerCase();
-    if (n === target || n === targetColon) {
-      found = obj as Bone;
-    }
-  });
-  return found;
-}
-
-function prepareArmorMaterials(root: Object3D): void {
-  root.traverse((obj) => {
-    if (!(obj as Mesh).isMesh) return;
-    const mesh = obj as Mesh;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const cloned = mats.map((m) => {
-      if (!m) return m;
-      const copy = m.clone() as MeshStandardMaterial;
-      copy.toneMapped = true;
-      // Preserve baked Paladin_MAT metallicRoughnessMap contrast (steel vs chainmail vs leather)
-      if (copy.roughnessMap || copy.metalnessMap) {
-        copy.metalness = 0.85;
-        copy.roughness = 1.0;
-      } else {
-        copy.metalness = Math.min(copy.metalness ?? 0.38, 0.38);
-        copy.roughness = 0.45;
-      }
-      copy.color.set("#ffffff");
-      copy.envMapIntensity = 2.0;
-      if (copy.map) {
-        copy.emissiveMap = copy.map;
-        copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.12;
-      }
-      return copy;
-    });
-    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
-  });
-}
-
-function prepareWeaponMaterials(root: Object3D, teamHex: string): void {
-  const teamColor = new THREE.Color(teamHex);
-  root.traverse((obj) => {
-    if (!(obj as Mesh).isMesh) return;
-    const mesh = obj as Mesh;
-    mesh.visible = true;
-    mesh.frustumCulled = false;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    mesh.geometry = mesh.geometry.clone();
-    mesh.geometry.computeVertexNormals();
-    const cloned = mats.map((m) => {
-      if (!m) return m;
-      const copy = m.clone() as MeshStandardMaterial;
-      copy.toneMapped = true;
-      copy.side = THREE.DoubleSide;
-      copy.envMapIntensity = 1.85;
-      if (copy.map) {
-        copy.emissiveMap = copy.map;
-        copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.16;
-      } else {
-        copy.emissive.copy(copy.color).multiplyScalar(0.18);
-      }
-      if (copy.name === "team_accent" || copy.name.startsWith("team_accent")) {
-        copy.color.copy(teamColor);
-        copy.emissive.copy(teamColor).multiplyScalar(0.22);
-      }
-      return copy;
-    });
-    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]!;
-  });
-}
-
-function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMeshProps) {
+function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: FighterMeshProps) {
   const rootRef = useRef<Group>(null);
-  const weaponAnchorRef = useRef<Group>(null);
-  const shieldAnchorRef = useRef<Group>(null);
-  const gauntletRAnchorRef = useRef<Group>(null);
-  const gauntletLAnchorRef = useRef<Group>(null);
   const parryRingRef = useRef<Mesh>(null);
+  const skillRingRef = useRef<Mesh>(null);
 
   const activeClipRef = useRef<ClipName | null>(null);
   const prevStateRef = useRef<FighterActionState>("IDLE");
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionsRef = useRef<Partial<Record<ClipName, THREE.AnimationAction>>>({});
 
-  // Reusable scratch objects (zero per-frame allocations)
-  const s = useMemo(
-    () => ({
-      vA: new THREE.Vector3(),
-      vB: new THREE.Vector3(),
-      vArmDir: new THREE.Vector3(),
-      vUp: new THREE.Vector3(0, 1, 0),
-      vShieldUp: new THREE.Vector3(),
-      vFwd: new THREE.Vector3(),
-      vRight: new THREE.Vector3(),
-      mat: new THREE.Matrix4(),
-      qWorld: new THREE.Quaternion(),
-      qRootInv: new THREE.Quaternion(),
-      qTarget: new THREE.Quaternion(),
-      qGuard: new THREE.Quaternion(),
-      qWeaponOff: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.46, 0, -Math.PI * 0.5)),
-    }),
-    [],
-  );
-
-  const fighterGltf = useGLTF(FIGHTER_MODEL_URL);
+  const resolvedClass: CharacterClassId = classId ?? stateRef.current.classId ?? "vanguard";
+  const fighterGltf = useGLTF(CLASS_MODEL_URLS[resolvedClass]);
   const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
-  const warHammerGltf = useGLTF(WAR_HAMMER_URL);
+  const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
   const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
 
   const resolvedColor = teamColor ?? TEAM_COLORS[slot].primary;
@@ -239,75 +143,22 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
 
   const rig = useMemo(() => {
     const knightRoot = cloneSkeleton(fighterGltf.scene);
-    prepareArmorMaterials(knightRoot);
-
-    const ssClone = swordShieldGltf.scene.clone(true);
-    prepareWeaponMaterials(ssClone, colors.primary);
-    const swordObj = ssClone.getObjectByName("mesh_sword") ?? ssClone;
-    const shieldObj = ssClone.getObjectByName("mesh_shield") ?? null;
-
-    const whClone = warHammerGltf.scene.clone(true);
-    prepareWeaponMaterials(whClone, colors.primary);
-    const hammerObj = whClone.getObjectByName("mesh_war_hammer") ?? whClone;
-
-    const gClone = gauntletsGltf.scene.clone(true);
-    prepareWeaponMaterials(gClone, colors.primary);
-    const gauntletRObj = gClone.getObjectByName("mesh_gauntlet_r") ?? null;
-    const gauntletLObj = gClone.getObjectByName("mesh_gauntlet_l") ?? null;
-
-    [swordObj, shieldObj, hammerObj, gauntletRObj, gauntletLObj].forEach((o) => {
-      if (!o) return;
-      o.removeFromParent();
-      o.position.set(0, 0, 0);
-      o.rotation.set(0, 0, 0);
-      o.scale.set(1, 1, 1);
-    });
-    hammerObj.visible = false;
-    if (gauntletRObj) gauntletRObj.visible = false;
-    if (gauntletLObj) gauntletLObj.visible = false;
-
-    if (shieldObj) {
-      shieldObj.updateMatrixWorld(true);
-      const shieldBox = new THREE.Box3().setFromObject(shieldObj);
-      const shieldSize = new THREE.Vector3();
-      const shieldCenter = new THREE.Vector3();
-      shieldBox.getSize(shieldSize);
-      shieldBox.getCenter(shieldCenter);
-
-      const maxShieldHeight = 0.78;
-      const shieldScale = shieldSize.y > maxShieldHeight ? maxShieldHeight / shieldSize.y : 1;
-      shieldObj.scale.setScalar(shieldScale);
-
-      // Center the inner back face (min.x) at the forearm anchor origin with slight outward clearance
-      shieldObj.position.set(
-        -shieldBox.min.x * shieldScale + 0.04,
-        -shieldCenter.y * shieldScale,
-        -shieldCenter.z * shieldScale,
-      );
-    }
-
-    const rHand = findMixamoBone(knightRoot, "RightHand");
-    const rForeArm = findMixamoBone(knightRoot, "RightForeArm");
-    const lForeArm = findMixamoBone(knightRoot, "LeftForeArm");
-    const lHand = findMixamoBone(knightRoot, "LeftHand");
-
-    return {
+    prepareCharacterMaterials(knightRoot);
+    const weapons = attachWeaponsToRig({
       knightRoot,
-      swordObj,
-      shieldObj,
-      hammerObj,
-      gauntletRObj,
-      gauntletLObj,
-      rHand,
-      rForeArm,
-      lForeArm,
-      lHand,
-    };
+      swordShieldScene: swordShieldGltf.scene,
+      greatSwordScene: greatSwordGltf.scene,
+      gauntletsScene: gauntletsGltf.scene,
+      classId: resolvedClass,
+      teamColor: colors.primary,
+    });
+    return { knightRoot, weapons };
   }, [
     fighterGltf.scene,
     swordShieldGltf.scene,
-    warHammerGltf.scene,
+    greatSwordGltf.scene,
     gauntletsGltf.scene,
+    resolvedClass,
     colors.primary,
   ]);
 
@@ -331,15 +182,15 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
 
     const initialWeapon = stateRef.current.weapon;
     const initialClip: ClipName =
-      initialWeapon === "war_hammer"
+      initialWeapon === "great_sword"
         ? "hm_idle"
         : initialWeapon === "iron_gauntlets"
           ? "bx_idle"
           : "idle";
-    const idleAction = actions[initialClip] ?? actions.idle;
+    const idleAction = actions[initialClip];
     if (idleAction) {
       idleAction.reset().play();
-      activeClipRef.current = actions[initialClip] ? initialClip : "idle";
+      activeClipRef.current = initialClip;
     } else {
       activeClipRef.current = null;
     }
@@ -364,13 +215,9 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
     // Pause animation mixer during client-only hit-stop freeze frames
     if (hitStopRef.current > 0) return;
 
-    const isHammer = f.weapon === "war_hammer";
+    const isGreatSword = f.weapon === "great_sword";
     const isGauntlets = f.weapon === "iron_gauntlets";
-    rig.swordObj.visible = !isHammer && !isGauntlets;
-    if (rig.shieldObj) rig.shieldObj.visible = !isHammer && !isGauntlets;
-    rig.hammerObj.visible = isHammer;
-    if (rig.gauntletRObj) rig.gauntletRObj.visible = isGauntlets;
-    if (rig.gauntletLObj) rig.gauntletLObj.visible = isGauntlets;
+    rig.weapons.setActiveWeapon(f.weapon);
 
     // Choose target mocap clip & playback timeScale from FighterActionState
     let baseClip: BaseClipName = "idle";
@@ -414,13 +261,17 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
         baseClip = isHeavy ? "slash_heavy" : "slash_light";
         const spec = getWeaponDefinition(f.weapon).attacks[isHeavy ? "heavy" : "light"];
         const totalSec = (spec.startupMs + spec.activeMs + spec.recoveryMs) / 1000;
-        const resolvedClip: ClipName = isHammer
+        const resolvedClip: ClipName = isGreatSword
           ? `hm_${baseClip}`
           : isGauntlets
             ? `bx_${baseClip}`
             : baseClip;
         const clipDur = actionsRef.current[resolvedClip]?.getClip().duration ?? 1.2;
-        timeScale = Math.max(0.8, Math.min(3.8, clipDur / Math.max(0.22, totalSec)));
+        if (isGauntlets) {
+          timeScale = Math.max(1.2, Math.min(4.2, (clipDur / Math.max(0.22, totalSec)) * 0.85));
+        } else {
+          timeScale = Math.max(0.8, Math.min(3.8, clipDur / Math.max(0.22, totalSec)));
+        }
         if (f.action === "ATTACK_STARTUP" && prevStateRef.current !== "ATTACK_STARTUP") {
           forceRestart = true;
         }
@@ -460,151 +311,49 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
 
     const targetClip: ClipName =
       customClipOverride ??
-      (isHammer ? `hm_${baseClip}` : isGauntlets ? `bx_${baseClip}` : baseClip);
+      (isGreatSword ? `hm_${baseClip}` : isGauntlets ? `bx_${baseClip}` : baseClip);
     prevStateRef.current = f.action;
 
+    // STRICT ZERO-MIXING RULE: only ever fall back to THIS weapon's own pack idle.
+    const ownIdle: ClipName = isGreatSword ? "hm_idle" : isGauntlets ? "bx_idle" : "idle";
     const actions = actionsRef.current;
-    const nextAction = actions[targetClip] ?? actions[baseClip] ?? actions.idle;
+    const nextAction = actions[targetClip] ?? actions[ownIdle];
     if (nextAction) {
       nextAction.timeScale = timeScale;
       if (activeClipRef.current !== targetClip || forceRestart) {
+        const isFastPunch =
+          isGauntlets &&
+          (f.action === "ATTACK_STARTUP" || f.action === "ATTACK_ACTIVE");
+        const fadeOutDur = isFastPunch ? 0.08 : 0.1;
+        const fadeInDur = isFastPunch ? 0.06 : 0.1;
         for (const [clipKey, other] of Object.entries(actions)) {
           if (other && other !== nextAction && (other.isRunning() || clipKey === activeClipRef.current)) {
-            other.fadeOut(0.1);
+            other.fadeOut(fadeOutDur);
           }
         }
-        nextAction.reset().setEffectiveWeight(1).fadeIn(0.1).play();
+        nextAction.reset().setEffectiveWeight(1).fadeIn(fadeInDur).play();
         activeClipRef.current = targetClip;
       }
     }
 
-    // Advance real Mixamo mocap skeleton
+    // Advance real Mixamo mocap skeleton (weapons are parented directly to live bones!)
     mixerRef.current?.update(Math.min(delta, 0.05));
-
-    // Sync unscaled world-meter weapon & shield anchors to the live animated hand bones
-    root.updateMatrixWorld(true);
-    root.getWorldQuaternion(s.qRootInv).invert();
-
-    if (rig.rHand && weaponAnchorRef.current) {
-      rig.rHand.getWorldPosition(s.vA);
-      if (isHammer && rig.lHand) {
-        // Two-handed War Hammer: align shaft (+Y) from LeftHand (pommel) through RightHand (upper grip)
-        rig.lHand.getWorldPosition(s.vB);
-        root.worldToLocal(s.vA);
-        root.worldToLocal(s.vB);
-        weaponAnchorRef.current.position.copy(s.vB).lerp(s.vA, 0.62);
-
-        s.vArmDir.subVectors(s.vA, s.vB);
-        if (s.vArmDir.lengthSq() > 1e-6) {
-          s.vShieldUp.copy(s.vArmDir).normalize(); // +Y along shaft toward hammer head
-        } else {
-          s.vShieldUp.set(0.3, 0.95, 0).normalize();
-        }
-        s.vFwd.set(1, 0, 0);
-        s.vRight.crossVectors(s.vShieldUp, s.vFwd);
-        if (s.vRight.lengthSq() < 1e-4) {
-          s.vRight.set(0, 0, 1);
-        }
-        s.vRight.normalize();
-        s.vFwd.crossVectors(s.vRight, s.vShieldUp).normalize();
-        s.mat.makeBasis(s.vRight, s.vShieldUp, s.vFwd);
-        weaponAnchorRef.current.quaternion.setFromRotationMatrix(s.mat);
-      } else {
-        rig.rHand.getWorldQuaternion(s.qWorld);
-        if (rig.rForeArm) {
-          rig.rForeArm.getWorldPosition(s.vB);
-          s.vB.subVectors(s.vA, s.vB).normalize().multiplyScalar(0.05);
-          s.vA.add(s.vB);
-        }
-        root.worldToLocal(s.vA);
-        weaponAnchorRef.current.position.copy(s.vA);
-        weaponAnchorRef.current.quaternion
-          .copy(s.qRootInv)
-          .multiply(s.qWorld)
-          .multiply(s.qWeaponOff);
-      }
-    }
-
-    if (rig.lForeArm && shieldAnchorRef.current) {
-      rig.lForeArm.getWorldPosition(s.vA);
-      root.worldToLocal(s.vA);
-      if (rig.lHand) {
-        rig.lHand.getWorldPosition(s.vB);
-        root.worldToLocal(s.vB);
-      } else {
-        s.vB.copy(s.vA).addScaledVector(s.vUp, -0.25);
-      }
-
-      // Anchor directly at the midpoint between left elbow and left wrist
-      shieldAnchorRef.current.position.copy(s.vA).lerp(s.vB, 0.5);
-
-      // Derive forearm-strapped orientation from live animated lForeArm -> lHand direction
-      s.vArmDir.subVectors(s.vB, s.vA);
-      if (s.vArmDir.lengthSq() > 1e-6) {
-        s.vRight.copy(s.vArmDir).normalize();
-      } else {
-        s.vRight.set(0.5, 0, 0.86).normalize();
-      }
-
-      s.vFwd.crossVectors(s.vUp, s.vRight);
-      if (s.vFwd.lengthSq() < 1e-4) {
-        s.vFwd.set(0.85, 0, -0.52);
-      }
-      s.vFwd.normalize();
-      s.vShieldUp.crossVectors(s.vRight, s.vFwd).normalize();
-
-      s.mat.makeBasis(s.vFwd, s.vShieldUp, s.vRight);
-      s.qTarget.setFromRotationMatrix(s.mat);
-
-      // During BLOCK / PARRY_WINDOW, slerp 0.65 toward a firm forward-facing guard angle
-      const isBlocking = f.action === "BLOCK" || f.action === "PARRY_WINDOW";
-      if (isBlocking) {
-        s.vFwd.set(0.98, 0.05, -0.18).normalize();
-        s.vRight.crossVectors(s.vFwd, s.vUp).normalize();
-        s.vShieldUp.crossVectors(s.vRight, s.vFwd).normalize();
-        s.mat.makeBasis(s.vFwd, s.vShieldUp, s.vRight);
-        s.qGuard.setFromRotationMatrix(s.mat);
-        s.qTarget.slerp(s.qGuard, 0.65);
-      }
-
-      shieldAnchorRef.current.quaternion.slerp(s.qTarget, Math.min(1, delta * 18));
-    }
-
-    if (isGauntlets) {
-      const mountGauntlet = (
-        anchor: Group | null,
-        foreArm: Bone | undefined,
-        hand: Bone | undefined,
-      ) => {
-        if (!anchor || !foreArm || !hand) return;
-        hand.getWorldPosition(s.vA);
-        foreArm.getWorldPosition(s.vB);
-        root.worldToLocal(s.vA);
-        root.worldToLocal(s.vB);
-        anchor.position.copy(s.vA);
-        s.vArmDir.subVectors(s.vA, s.vB);
-        if (s.vArmDir.lengthSq() > 1e-6) {
-          s.vShieldUp.copy(s.vArmDir).normalize(); // +Y = punch forward (knuckles)
-        } else {
-          s.vShieldUp.set(1, 0, 0);
-        }
-        s.vRight.crossVectors(s.vShieldUp, s.vUp);
-        if (s.vRight.lengthSq() < 1e-4) {
-          s.vRight.set(0, 0, 1);
-        }
-        s.vRight.normalize();
-        s.vFwd.crossVectors(s.vRight, s.vShieldUp).normalize();
-        s.mat.makeBasis(s.vRight, s.vShieldUp, s.vFwd);
-        anchor.quaternion.setFromRotationMatrix(s.mat);
-      };
-      mountGauntlet(gauntletRAnchorRef.current, rig.rForeArm, rig.rHand);
-      mountGauntlet(gauntletLAnchorRef.current, rig.lForeArm, rig.lHand);
-    }
 
     if (parryRingRef.current) {
       parryRingRef.current.visible = f.action === "PARRY_WINDOW";
     }
+    const cls = getCharacterClass(f.classId);
+    root.scale.setScalar(cls.visualScale);
+    if (skillRingRef.current) {
+      skillRingRef.current.visible = f.skillActiveMs > 0;
+      if (f.skillActiveMs > 0) {
+        const pulse = 1.0 + Math.sin(performance.now() * 0.02) * 0.08;
+        skillRingRef.current.scale.setScalar(pulse);
+      }
+    }
   });
+
+  const activeClassDef = getCharacterClass(resolvedClass);
 
   return (
     <group ref={rootRef} name={`fighter_slot_${slot}`}>
@@ -620,48 +369,32 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor }: FighterMesh
         <meshBasicMaterial color="#ffffff" transparent opacity={0.9} />
       </mesh>
 
-      {/* Rigged Mixamo Paladin driven 100% by real mocap */}
+      {/* Class active skill cue (cyan Duelist / gold Vanguard / crimson Juggernaut) */}
+      <mesh ref={skillRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]} visible={false}>
+        <ringGeometry args={[FIGHTER_RADIUS * 1.08, FIGHTER_RADIUS * 1.42, 32]} />
+        <meshBasicMaterial color={activeClassDef.accentColor} transparent opacity={0.85} />
+      </mesh>
+
+      {/* Rigged Mixamo character with bone-parented weapons */}
       <primitive object={rig.knightRoot} />
-
-      {/* Unscaled world-meter weapon anchor (1:1 scale) */}
-      <group ref={weaponAnchorRef}>
-        <primitive object={rig.swordObj} />
-        <primitive object={rig.hammerObj} />
-      </group>
-
-      {/* Unscaled world-meter shield anchor (1:1 scale) */}
-      {rig.shieldObj && (
-        <group ref={shieldAnchorRef}>
-          <primitive object={rig.shieldObj} />
-        </group>
-      )}
-
-      {/* Unscaled world-meter oversized Iron Gauntlets (1:1 scale on both hands) */}
-      {rig.gauntletRObj && (
-        <group ref={gauntletRAnchorRef}>
-          <primitive object={rig.gauntletRObj} />
-        </group>
-      )}
-      {rig.gauntletLObj && (
-        <group ref={gauntletLAnchorRef}>
-          <primitive object={rig.gauntletLObj} />
-        </group>
-      )}
     </group>
   );
 }
 
 export function FighterMesh(props: FighterMeshProps) {
+  const cls = props.classId ?? props.stateRef.current.classId ?? "vanguard";
   return (
     <FighterModelErrorBoundary fallback={<GreyboxFighterFallback {...props} />}>
       <Suspense fallback={<GreyboxFighterFallback {...props} />}>
-        <RiggedKnightMesh {...props} />
+        <RiggedKnightMesh key={cls} {...props} classId={cls} />
       </Suspense>
     </FighterModelErrorBoundary>
   );
 }
 
-useGLTF.preload(FIGHTER_MODEL_URL);
+useGLTF.preload(CLASS_MODEL_URLS.duelist);
+useGLTF.preload(CLASS_MODEL_URLS.vanguard);
+useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
 useGLTF.preload(SWORD_SHIELD_URL);
-useGLTF.preload(WAR_HAMMER_URL);
+useGLTF.preload(GREAT_SWORD_URL);
 useGLTF.preload(IRON_GAUNTLETS_URL);

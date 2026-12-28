@@ -32,7 +32,7 @@ export interface WeaponDefinition {
  *
  * Balance intent:
  * - Sword & Shield: fast startup, forgiving parry punish, crisp mobility.
- * - War Hammer: slow windup, brutal damage, devastating guard-break pressure.
+ * - Great Sword: slow windup, extended reach, brutal damage, devastating guard-break pressure.
  * - Iron Gauntlets: shortest reach, fastest jab/uppercut tempo, lowest stamina cost, high mobility.
  */
 export const WEAPON_DEFINITIONS: Record<WeaponId, WeaponDefinition> = {
@@ -75,42 +75,42 @@ export const WEAPON_DEFINITIONS: Record<WeaponId, WeaponDefinition> = {
       },
     },
   },
-  war_hammer: {
-    id: "war_hammer",
-    name: "War Hammer",
-    shortName: "HAMMER",
-    tagline: "Heavy impact · Extended reach · Crushing guard-break",
+  great_sword: {
+    id: "great_sword",
+    name: "Great Sword",
+    shortName: "GREATSWORD",
+    tagline: "Colossal reach · Heavy cleave · Crushing guard-break",
     accentHex: "#f59e0b",
-    blockReduction: 0.7,
-    parryStaggerMs: 1050,
-    moveSpeedMultiplier: 0.91,
-    dodgeCooldownMultiplier: 1.15,
+    blockReduction: 0.72,
+    parryStaggerMs: 1020,
+    moveSpeedMultiplier: 0.92,
+    dodgeCooldownMultiplier: 1.12,
     attacks: {
       light: {
-        startupMs: 240,
-        activeMs: 130,
-        recoveryMs: 310,
-        damage: 22,
+        startupMs: 225,
+        activeMs: 135,
+        recoveryMs: 295,
+        damage: 21,
         chipDamage: 5,
-        staminaCost: 19,
-        range: 2.55,
-        arcDegrees: 115,
-        knockback: 4.8,
-        guardDamage: 28,
-        hitStunMs: 320,
+        staminaCost: 18,
+        range: 2.65,
+        arcDegrees: 120,
+        knockback: 4.5,
+        guardDamage: 26,
+        hitStunMs: 310,
       },
       heavy: {
-        startupMs: 420,
-        activeMs: 160,
-        recoveryMs: 460,
-        damage: 38,
-        chipDamage: 10,
-        staminaCost: 34,
-        range: 2.85,
-        arcDegrees: 135,
-        knockback: 7.4,
-        guardDamage: 52,
-        hitStunMs: 460,
+        startupMs: 400,
+        activeMs: 165,
+        recoveryMs: 440,
+        damage: 36,
+        chipDamage: 9,
+        staminaCost: 32,
+        range: 2.95,
+        arcDegrees: 140,
+        knockback: 7.0,
+        guardDamage: 50,
+        hitStunMs: 450,
       },
     },
   },
@@ -157,7 +157,7 @@ export const WEAPON_DEFINITIONS: Record<WeaponId, WeaponDefinition> = {
 
 export const WEAPON_LIST: WeaponDefinition[] = [
   WEAPON_DEFINITIONS.sword_shield,
-  WEAPON_DEFINITIONS.war_hammer,
+  WEAPON_DEFINITIONS.great_sword,
   WEAPON_DEFINITIONS.iron_gauntlets,
 ];
 

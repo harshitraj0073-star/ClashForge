@@ -21,6 +21,7 @@ import {
   applyWeaponSwap,
   createFighter,
   createMatchState,
+  getCharacterClass,
   getWeaponDefinition,
   isValidRoomCode,
   normalizeRoomCode,
@@ -29,6 +30,7 @@ import {
   stepMatch,
 } from "@clashforge/shared";
 import type {
+  CharacterClassId,
   CombatEvent,
   Difficulty,
   FighterState,
@@ -73,12 +75,20 @@ interface HudSnapshot {
   roundNumber: number;
   timerSec: number;
   p0Hp: number;
+  p0MaxHp: number;
   p0Stamina: number;
+  p0MaxStamina: number;
   p0Weapon: WeaponId;
+  p0ClassId: CharacterClassId;
+  p0SkillCdMs: number;
   p0Rounds: number;
   p1Hp: number;
+  p1MaxHp: number;
   p1Stamina: number;
+  p1MaxStamina: number;
   p1Weapon: WeaponId;
+  p1ClassId: CharacterClassId;
+  p1SkillCdMs: number;
   p1Rounds: number;
   lastRoundWinnerId: string | null;
   lastRoundReason: string | null;
@@ -90,13 +100,21 @@ function initialHud(): HudSnapshot {
     phase: "LOBBY",
     roundNumber: 1,
     timerSec: 75,
-    p0Hp: 100,
-    p0Stamina: 100,
+    p0Hp: 220,
+    p0MaxHp: 220,
+    p0Stamina: 110,
+    p0MaxStamina: 110,
     p0Weapon: "sword_shield",
+    p0ClassId: "vanguard",
+    p0SkillCdMs: 0,
     p0Rounds: 0,
-    p1Hp: 100,
-    p1Stamina: 100,
-    p1Weapon: "war_hammer",
+    p1Hp: 220,
+    p1MaxHp: 220,
+    p1Stamina: 110,
+    p1MaxStamina: 110,
+    p1Weapon: "great_sword",
+    p1ClassId: "vanguard",
+    p1SkillCdMs: 0,
     p1Rounds: 0,
     lastRoundWinnerId: null,
     lastRoundReason: null,
@@ -115,12 +133,18 @@ function ArenaContent() {
   const difficulty: Difficulty =
     diffParam === "easy" || diffParam === "hard" ? diffParam : "medium";
 
+  const classParam = searchParams.get("class");
+  const initialClassId: CharacterClassId =
+    classParam === "duelist" || classParam === "vanguard" || classParam === "juggernaut"
+      ? classParam
+      : settings.locker.defaultClass;
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputMgrRef = useRef<InputManager | null>(null);
 
   // Refs updated every frame without triggering React re-renders
-  const f0Ref = useRef<FighterState>(createFighter("human", 0, "sword_shield"));
-  const f1Ref = useRef<FighterState>(createFighter("bot", 1, "war_hammer"));
+  const f0Ref = useRef<FighterState>(createFighter("human", 0, "sword_shield", 0, initialClassId));
+  const f1Ref = useRef<FighterState>(createFighter("bot", 1, "great_sword", 0, "vanguard"));
   const hitStopRef = useRef<number>(0);
   const shakeRef = useRef<number>(0);
   const vfxEventsRef = useRef<CombatVfxEvent[]>([]);
@@ -130,8 +154,9 @@ function ArenaContent() {
 
   // Local bot simulation state
   const localMatchRef = useRef<MatchState>(
-    startMatch(createMatchState("human", "sword_shield", "bot", "war_hammer")),
+    startMatch(createMatchState("human", "sword_shield", "bot", "great_sword", initialClassId, "vanguard")),
   );
+  const prevLocalMatchRef = useRef<MatchState>(localMatchRef.current);
   const localAccumRef = useRef<number>(0);
   const botRef = useRef<AiPracticeBot>(new AiPracticeBot(difficulty));
   const onlineSendAccumRef = useRef<number>(0);
@@ -289,12 +314,20 @@ function ArenaContent() {
       roundNumber: m.roundNumber,
       timerSec: Math.ceil(m.phaseTimerMs / 1000),
       p0Hp: Math.round(f0.hp),
+      p0MaxHp: f0.maxHp,
       p0Stamina: Math.round(f0.stamina),
+      p0MaxStamina: f0.maxStamina,
       p0Weapon: f0.weapon,
+      p0ClassId: f0.classId ?? "vanguard",
+      p0SkillCdMs: Math.round(f0.skillCooldownMs ?? 0),
       p0Rounds: f0.roundsWon,
       p1Hp: Math.round(f1.hp),
+      p1MaxHp: f1.maxHp,
       p1Stamina: Math.round(f1.stamina),
+      p1MaxStamina: f1.maxStamina,
       p1Weapon: f1.weapon,
+      p1ClassId: f1.classId ?? "vanguard",
+      p1SkillCdMs: Math.round(f1.skillCooldownMs ?? 0),
       p1Rounds: f1.roundsWon,
       lastRoundWinnerId: m.lastRoundWinnerId,
       lastRoundReason: m.lastRoundReason,
@@ -381,9 +414,14 @@ function ArenaContent() {
     botRef.current = new AiPracticeBot(difficulty);
     const chosenWeapon = getSettingsSnapshot().locker.defaultWeapon;
     setSelectedWeapon(chosenWeapon);
-    const botWeapon: WeaponId = chosenWeapon === "war_hammer" ? "sword_shield" : "war_hammer";
-    const fresh = startMatch(createMatchState("human", chosenWeapon, "bot", botWeapon));
+    const chosenClass =
+      classParam === "duelist" || classParam === "vanguard" || classParam === "juggernaut"
+        ? classParam
+        : getSettingsSnapshot().locker.defaultClass;
+    const botWeapon: WeaponId = chosenWeapon === "great_sword" ? "sword_shield" : "great_sword";
+    const fresh = startMatch(createMatchState("human", chosenWeapon, "bot", botWeapon, chosenClass, "vanguard"));
     localMatchRef.current = fresh;
+    prevLocalMatchRef.current = fresh;
     f0Ref.current = fresh.fighters[0];
     f1Ref.current = fresh.fighters[1];
     mySlotRef.current = 0;
@@ -544,6 +582,7 @@ function ArenaContent() {
         while (localAccumRef.current >= FIXED_DT_MS && steps < 4) {
           localAccumRef.current -= FIXED_DT_MS;
           steps += 1;
+          prevLocalMatchRef.current = localMatchRef.current;
           const humanInput = toWorldInput(mgr.sample());
           const botInput = botRef.current.computeInput(localMatchRef.current, "bot", FIXED_DT_MS);
           const result = stepMatch(
@@ -556,8 +595,22 @@ function ArenaContent() {
             triggerCombatFeedback(ev);
           }
         }
-        f0Ref.current = localMatchRef.current.fighters[0];
-        f1Ref.current = localMatchRef.current.fighters[1];
+        // Interpolate visual fighter positions between previous & current 30 Hz sim ticks
+        // so both knights and the locked-on camera glide at native 60/120 FPS with zero stutter!
+        const alpha = Math.max(0, Math.min(1, localAccumRef.current / FIXED_DT_MS));
+        const interp = (prev: FighterState, curr: FighterState): FighterState => {
+          let df = curr.facing - prev.facing;
+          while (df > Math.PI) df -= Math.PI * 2;
+          while (df < -Math.PI) df += Math.PI * 2;
+          return {
+            ...curr,
+            x: prev.x + (curr.x - prev.x) * alpha,
+            z: prev.z + (curr.z - prev.z) * alpha,
+            facing: prev.facing + df * alpha,
+          };
+        };
+        f0Ref.current = interp(prevLocalMatchRef.current.fighters[0], localMatchRef.current.fighters[0]);
+        f1Ref.current = interp(prevLocalMatchRef.current.fighters[1], localMatchRef.current.fighters[1]);
         syncHudFromMatch(localMatchRef.current);
       } else {
         const client = wsClientRef.current;
@@ -628,9 +681,10 @@ function ArenaContent() {
     if (isBotMode) {
       botRef.current.reset();
       const fresh = startMatch(
-        createMatchState("human", selectedWeapon, "bot", resolveBotWeapon(selectedWeapon, botWeaponMode)),
+        createMatchState("human", selectedWeapon, "bot", resolveBotWeapon(selectedWeapon, botWeaponMode), initialClassId, "vanguard"),
       );
       localMatchRef.current = fresh;
+      prevLocalMatchRef.current = fresh;
       f0Ref.current = fresh.fighters[0];
       f1Ref.current = fresh.fighters[1];
       syncHudFromMatch(fresh);
@@ -713,24 +767,43 @@ function ArenaContent() {
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-4 pt-4 sm:px-8">
         <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-start gap-3">
           {/* Player 1 (Royal Cobalt) */}
-          <div className="flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
+          <div className="flex flex-col gap-1.5 rounded-xl border-2 border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 backdrop-blur-md">
             <div className="flex items-center justify-between text-xs font-bold tracking-wider">
-              <span className="text-sky-400">
-                P1 {mySlot === 0 ? "(YOU)" : ""} · {getWeaponDefinition(hud.p0Weapon).shortName}
+              <span className="flex items-center gap-1.5 text-sky-400">
+                <span>
+                  P1 {mySlot === 0 ? "(YOU)" : ""} · {getWeaponDefinition(hud.p0Weapon).shortName}
+                </span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-200">
+                  {getCharacterClass(hud.p0ClassId).label}
+                </span>
               </span>
-              <span className="font-mono text-slate-100">{hud.p0Hp} HP</span>
+              <span className="font-mono text-sm font-extrabold text-slate-100">
+                {Math.ceil(hud.p0Hp)} / {hud.p0MaxHp}
+              </span>
             </div>
-            <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-slate-700">
+            <div className="h-5 w-full overflow-hidden rounded-full border border-slate-600/80 bg-slate-900/95">
               <div
-                className="h-full bg-gradient-to-r from-[#0284c7] to-sky-400 transition-[width] duration-75"
-                style={{ width: `${Math.max(0, Math.min(100, hud.p0Hp))}%` }}
+                className="h-full bg-gradient-to-r from-[#0284c7] to-sky-400 transition-[width] duration-100"
+                style={{ width: `${Math.max(0, Math.min(100, (hud.p0Hp / Math.max(1, hud.p0MaxHp)) * 100))}%` }}
               />
             </div>
-            <div className="h-2 w-4/5 overflow-hidden rounded-full bg-slate-900/80">
-              <div
-                className="h-full bg-emerald-400/90 transition-[width] duration-75"
-                style={{ width: `${Math.max(0, Math.min(100, hud.p0Stamina))}%` }}
-              />
+            <div className="flex items-center gap-2">
+              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/85">
+                <div
+                  className="h-full bg-emerald-400/90 transition-[width] duration-75"
+                  style={{ width: `${Math.max(0, Math.min(100, (hud.p0Stamina / Math.max(1, hud.p0MaxStamina)) * 100))}%` }}
+                />
+              </div>
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-black font-mono ${
+                  hud.p0SkillCdMs > 0
+                    ? "border-slate-600 bg-slate-900 text-slate-400"
+                    : "border-cyan-400/80 bg-cyan-950/80 text-cyan-200"
+                }`}
+                title={getCharacterClass(hud.p0ClassId).skillLabel}
+              >
+                {hud.p0SkillCdMs > 0 ? Math.ceil(hud.p0SkillCdMs / 1000) : "E"}
+              </span>
             </div>
             <div className="mt-0.5 flex gap-1.5">
               {[0, 1].map((pip) => (
@@ -757,25 +830,44 @@ function ArenaContent() {
           </div>
 
           {/* Player 2 (Burnt Amber) */}
-          <div className="flex flex-col items-end gap-1 rounded-xl border border-slate-700/70 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
+          <div className="flex flex-col items-end gap-1.5 rounded-xl border-2 border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 backdrop-blur-md">
             <div className="flex w-full items-center justify-between text-xs font-bold tracking-wider">
-              <span className="font-mono text-slate-100">{hud.p1Hp} HP</span>
-              <span className="text-amber-400">
-                {getWeaponDefinition(hud.p1Weapon).shortName} ·{" "}
-                {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${mySlot === 1 ? "(YOU)" : ""}`}
+              <span className="font-mono text-sm font-extrabold text-slate-100">
+                {Math.ceil(hud.p1Hp)} / {hud.p1MaxHp}
+              </span>
+              <span className="flex items-center gap-1.5 text-amber-400">
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                  {getCharacterClass(hud.p1ClassId).label}
+                </span>
+                <span>
+                  {getWeaponDefinition(hud.p1Weapon).shortName} ·{" "}
+                  {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${mySlot === 1 ? "(YOU)" : ""}`}
+                </span>
               </span>
             </div>
-            <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-slate-700">
+            <div className="h-5 w-full overflow-hidden rounded-full border border-slate-600/80 bg-slate-900/95">
               <div
-                className="ml-auto h-full bg-gradient-to-l from-[#d97706] to-amber-400 transition-[width] duration-75"
-                style={{ width: `${Math.max(0, Math.min(100, hud.p1Hp))}%` }}
+                className="ml-auto h-full bg-gradient-to-l from-[#d97706] to-amber-400 transition-[width] duration-100"
+                style={{ width: `${Math.max(0, Math.min(100, (hud.p1Hp / Math.max(1, hud.p1MaxHp)) * 100))}%` }}
               />
             </div>
-            <div className="h-2 w-4/5 overflow-hidden rounded-full bg-slate-900/80">
-              <div
-                className="ml-auto h-full bg-amber-200/85 transition-[width] duration-75"
-                style={{ width: `${Math.max(0, Math.min(100, hud.p1Stamina))}%` }}
-              />
+            <div className="flex w-full items-center gap-2">
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-black font-mono ${
+                  hud.p1SkillCdMs > 0
+                    ? "border-slate-600 bg-slate-900 text-slate-400"
+                    : "border-amber-400/80 bg-amber-950/80 text-amber-200"
+                }`}
+                title={getCharacterClass(hud.p1ClassId).skillLabel}
+              >
+                {hud.p1SkillCdMs > 0 ? Math.ceil(hud.p1SkillCdMs / 1000) : "E"}
+              </span>
+              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/85">
+                <div
+                  className="ml-auto h-full bg-amber-200/85 transition-[width] duration-75"
+                  style={{ width: `${Math.max(0, Math.min(100, (hud.p1Stamina / Math.max(1, hud.p1MaxStamina)) * 100))}%` }}
+                />
+              </div>
             </div>
             <div className="mt-0.5 flex gap-1.5">
               {[0, 1].map((pip) => (
@@ -792,7 +884,7 @@ function ArenaContent() {
       </header>
 
       {/* Top-left / top-right utility pills */}
-      <div className="absolute left-4 top-24 z-20 flex items-center gap-2">
+      <div className="absolute left-4 top-32 z-20 flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -826,7 +918,7 @@ function ArenaContent() {
         </button>
       </div>
 
-      <div className="absolute right-4 top-24 z-20 flex items-center gap-2">
+      <div className="absolute right-4 top-32 z-20 flex items-center gap-2">
         {!isBotMode && (
           <div className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-mono text-slate-300">
             <Wifi
@@ -929,7 +1021,7 @@ function ArenaContent() {
                       <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                         {w.id === "sword_shield" ? (
                           <Swords className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                        ) : w.id === "war_hammer" ? (
+                        ) : w.id === "great_sword" ? (
                           <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                         ) : (
                           <Flame className="h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -1025,7 +1117,7 @@ function ArenaContent() {
                     [
                       { id: "match", label: "Match Mine" },
                       { id: "sword_shield", label: "Sword" },
-                      { id: "war_hammer", label: "Hammer" },
+                      { id: "great_sword", label: "Great Sword" },
                       { id: "iron_gauntlets", label: "Gauntlets" },
                     ] as const
                   ).map((opt) => (

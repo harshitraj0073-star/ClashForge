@@ -49,7 +49,7 @@ async function runJitterScenario(jitterMs: number): Promise<{
     const msg = ServerMessageSchema.parse(JSON.parse(raw.toString("utf8"))) as ServerMessage;
     if (msg.type === "ROOM_CREATED") {
       roomCode = msg.roomCode;
-      sendDelayed(c2, { type: "JOIN_ROOM", roomCode, weapon: "war_hammer" });
+      sendDelayed(c2, { type: "JOIN_ROOM", roomCode, weapon: "great_sword" });
     } else if (msg.type === "SNAPSHOT") {
       p1Ticks.push(msg.tick);
     } else if (msg.type === "COMBAT_EVENT") {

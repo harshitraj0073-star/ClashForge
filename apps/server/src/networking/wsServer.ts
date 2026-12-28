@@ -189,7 +189,7 @@ export async function startClashforgeServer(
           }
           const joined = roomManager.joinRoom(
             msg.roomCode,
-            msg.weapon ?? "war_hammer",
+            msg.weapon ?? "great_sword",
             msg.reconnectToken,
           );
           if ("error" in joined) {

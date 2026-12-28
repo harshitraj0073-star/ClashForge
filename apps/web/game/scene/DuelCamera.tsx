@@ -30,8 +30,8 @@ export function DuelCamera({
   mode = "third_person",
 }: DuelCameraProps) {
   const { camera } = useThree();
-  const smoothLookAt = useMemo(() => new THREE.Vector3(0, 1.25, 0), []);
-  const targetLookAt = useMemo(() => new THREE.Vector3(0, 1.25, 0), []);
+  const smoothLookAt = useMemo(() => new THREE.Vector3(0, 1.2, 0), []);
+  const targetLookAt = useMemo(() => new THREE.Vector3(0, 1.2, 0), []);
   const smoothFwd = useMemo(() => new THREE.Vector2(1, 0), []);
   const initializedRef = useMemo(() => ({ done: false }), []);
 
@@ -47,6 +47,7 @@ export function DuelCamera({
     let targetCamZ: number;
 
     if (mode === "third_person") {
+      // Read local.x/local.z directly so camera tracks the exact same position as FighterMesh (zero phase-lag jitter)
       let dx = opp.x - local.x;
       let dz = opp.z - local.z;
       const dist = Math.hypot(dx, dz);
@@ -58,18 +59,19 @@ export function DuelCamera({
         dz = Math.sin(local.facing);
       }
 
-      // Smooth horizontal forward vector slightly so A/D orbiting is buttery-smooth
+      // Single clean angle damp (1 - exp(-8 * dt)), clamped max turn rate 2.4 rad/s
       if (!initializedRef.done) {
         smoothFwd.set(dx, dz);
       } else {
-        const fwdAlpha = 1 - Math.exp(-10 * dt);
-        smoothFwd.x += (dx - smoothFwd.x) * fwdAlpha;
-        smoothFwd.y += (dz - smoothFwd.y) * fwdAlpha;
-        const fl = Math.hypot(smoothFwd.x, smoothFwd.y);
-        if (fl > 1e-4) {
-          smoothFwd.x /= fl;
-          smoothFwd.y /= fl;
-        }
+        const curAngle = Math.atan2(smoothFwd.y, smoothFwd.x);
+        const tgtAngle = Math.atan2(dz, dx);
+        let diff = tgtAngle - curAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxStep = 2.4 * dt;
+        const step = Math.max(-maxStep, Math.min(maxStep, diff * (1 - Math.exp(-8 * dt))));
+        const nextAngle = curAngle + step;
+        smoothFwd.set(Math.cos(nextAngle), Math.sin(nextAngle));
       }
 
       const fx = smoothFwd.x;
@@ -78,32 +80,29 @@ export function DuelCamera({
       const rightX = -fz;
       const rightZ = fx;
 
-      // Continuous edge smoothing: shorten behindDist (4.6m -> 2.8m) & lift height (2.35m -> 3.2m)
+      // Edge-aware elevation: keep behindDist >= 2.8m and lift Y cleanly (2.4m -> 4.1m) near the ring edge
       const localRad = Math.hypot(local.x, local.z);
-      const edgeT = Math.max(0, Math.min(1, (localRad - 5.2) / 2.2));
-      const behindDist = 4.6 - edgeT * 1.8;
-      targetCamY = 2.35 + edgeT * 0.85;
+      const edgeT = Math.max(0, Math.min(1, (localRad - 4.8) / 2.6));
+      const behindDist = Math.max(2.8, 4.6 - edgeT * 1.4);
+      targetCamY = 2.4 + edgeT * 1.7;
 
       targetCamX = local.x - fx * behindDist + rightX * 0.65;
       targetCamZ = local.z - fz * behindDist + rightZ * 0.65;
 
-      // Smooth continuous radius clamp strictly inside colosseum pillar ring (zero tangent flipping)
+      // Clamp radius strictly inside pillar ring while lifting height slightly if clamped
       const camRad = Math.hypot(targetCamX, targetCamZ);
       if (camRad > MAX_CAM_RADIUS) {
         const k = MAX_CAM_RADIUS / camRad;
         targetCamX *= k;
         targetCamZ *= k;
+        targetCamY = Math.max(targetCamY, 3.6);
       }
 
-      const midX = (local.x + opp.x) * 0.5;
-      const midZ = (local.z + opp.z) * 0.5;
-      const ox = opp.x * 0.75 + midX * 0.25;
-      const oz = opp.z * 0.75 + midZ * 0.25;
-      const pull = edgeT * 0.45;
+      // Keep local knight framed in the lower-center third (local * 0.48 + opp * 0.52)
       targetLookAt.set(
-        ox * (1 - pull) + local.x * pull,
-        1.25 - pull * 0.12,
-        oz * (1 - pull) + local.z * pull,
+        local.x * 0.48 + opp.x * 0.52,
+        1.15 - edgeT * 0.1,
+        local.z * 0.48 + opp.z * 0.52,
       );
     } else {
       const midX = (f0.x + f1.x) * 0.5;
@@ -124,9 +123,9 @@ export function DuelCamera({
       smoothLookAt.copy(targetLookAt);
       initializedRef.done = true;
     } else {
-      // Frame-rate-independent exponential damping
-      const posAlpha = 1 - Math.exp(-8 * dt);
-      const lookAlpha = 1 - Math.exp(-10 * dt);
+      // Tight frame-rate-independent damping for locked-in A/D strafing at 60 FPS
+      const posAlpha = 1 - Math.exp(-18 * dt);
+      const lookAlpha = 1 - Math.exp(-16 * dt);
       camera.position.x += (targetCamX - camera.position.x) * posAlpha;
       camera.position.y += (targetCamY - camera.position.y) * posAlpha;
       camera.position.z += (targetCamZ - camera.position.z) * posAlpha;

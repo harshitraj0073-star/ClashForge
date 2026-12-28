@@ -276,7 +276,7 @@ export function CombatVfx({ eventsRef }: CombatVfxProps) {
   const emitEvent = (ev: CombatVfxEvent) => {
     const dirX = ev.dirX ?? 0;
     const dirZ = ev.dirZ ?? 1;
-    const isHammer = ev.weapon === "war_hammer";
+    const isHammer = ev.weapon === "great_sword";
     const heavyMult = ev.isHeavy ? 1.45 : 1.0;
 
     switch (ev.type) {

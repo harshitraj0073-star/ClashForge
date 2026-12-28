@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Flame, Shield, Swords, X } from "lucide-react";
-import { WEAPON_LIST } from "@clashforge/shared";
+import { CHARACTER_CLASS_LIST, WEAPON_LIST } from "@clashforge/shared";
 import {
   HERALDRY_PALETTES,
   updateLockerSettings,
@@ -45,6 +45,38 @@ export function HeraldryLocker({ open, onClose }: HeraldryLockerProps) {
         </div>
 
         <div className="space-y-5 p-5">
+          {/* Character Class Selector */}
+          <div>
+            <p className="mb-2 text-xs font-bold tracking-[0.18em] text-stone-600 uppercase">
+              Character Class
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {CHARACTER_CLASS_LIST.map((cls) => {
+                const active = locker.defaultClass === cls.id;
+                return (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => updateLockerSettings({ defaultClass: cls.id })}
+                    className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
+                      active
+                        ? "border-stone-900 bg-stone-900 text-amber-50 shadow-md"
+                        : "border-amber-900/15 bg-white/75 text-stone-900 hover:border-amber-800/40 hover:bg-white"
+                    }`}
+                  >
+                    <span className="text-xs font-black tracking-wide">{cls.label}</span>
+                    <span className={`mt-0.5 text-[10px] font-bold ${active ? "text-amber-300" : "text-stone-600"}`}>
+                      {cls.maxHp} HP
+                    </span>
+                    <span className={`text-[9px] ${active ? "text-stone-300" : "text-stone-500"}`}>
+                      [E] {cls.skillLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Weapon Selector */}
           <div>
             <p className="mb-2 text-xs font-bold tracking-[0.18em] text-stone-600 uppercase">
@@ -68,7 +100,7 @@ export function HeraldryLocker({ open, onClose }: HeraldryLockerProps) {
                       <div className="flex items-center gap-2 text-sm font-black tracking-wide">
                         {w.id === "sword_shield" ? (
                           <Swords className="h-4 w-4 text-sky-500" />
-                        ) : w.id === "war_hammer" ? (
+                        ) : w.id === "great_sword" ? (
                           <Shield className="h-4 w-4 text-amber-500" />
                         ) : (
                           <Flame className="h-4 w-4 text-rose-500" />

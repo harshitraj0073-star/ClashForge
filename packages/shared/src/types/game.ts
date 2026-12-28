@@ -1,4 +1,6 @@
-export type WeaponId = "sword_shield" | "war_hammer" | "iron_gauntlets";
+import type { CharacterClassId } from "../classes/definitions.js";
+
+export type WeaponId = "sword_shield" | "great_sword" | "iron_gauntlets";
 
 export type AttackKind = "light" | "heavy";
 
@@ -52,12 +54,15 @@ export interface PlayerInput {
   blockHeld: boolean;
   /** Edge-triggered dodge request. */
   dodge: boolean;
+  /** Edge-triggered class active skill request (E key). */
+  skill?: boolean;
 }
 
 export interface FighterState {
   id: string;
   slot: PlayerSlot;
   weapon: WeaponId;
+  classId: CharacterClassId;
   x: number;
   z: number;
   vx: number;
@@ -68,6 +73,10 @@ export interface FighterState {
   maxHp: number;
   stamina: number;
   maxStamina: number;
+  /** Remaining class skill cooldown (ms). */
+  skillCooldownMs: number;
+  /** Remaining active duration of the class skill (ms). */
+  skillActiveMs: number;
   action: FighterActionState;
   /** Elapsed time inside the current action state (ms). */
   actionTimerMs: number;
@@ -139,6 +148,7 @@ export interface RoomPlayerInfo {
   id: string;
   slot: PlayerSlot;
   weapon: WeaponId;
+  classId?: CharacterClassId;
   ready: boolean;
   connected: boolean;
   roundsWon: number;
@@ -161,5 +171,6 @@ export function createNeutralInput(seq = 0): PlayerInput {
     attackHeavy: false,
     blockHeld: false,
     dodge: false,
+    skill: false,
   };
 }

@@ -80,7 +80,7 @@ export class RoomManager {
 
   public joinRoom(
     rawCode: string,
-    weapon: WeaponId = "war_hammer",
+    weapon: WeaponId = "great_sword",
     reconnectToken?: string,
     nowMs = Date.now(),
   ):

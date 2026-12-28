@@ -172,14 +172,14 @@ class CombatAudio {
     osc.stop(now + 0.18);
   }
 
-  /** Filtered noise whoosh: tight/fast for sword_shield, deep/slow for war_hammer. */
+  /** Filtered noise whoosh: tight/fast for sword_shield, deep/slow for great_sword. */
   public playSwing(weaponId: WeaponId, isHeavy = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const pitch = this.jitter();
-    const isHammer = weaponId === "war_hammer";
+    const isHammer = weaponId === "great_sword";
     const duration = (isHammer ? 0.28 : 0.14) * (isHeavy ? 1.25 : 1);
 
     const src = ctx.createBufferSource();
@@ -215,7 +215,7 @@ class CombatAudio {
     const now = ctx.currentTime;
     const pitch = this.jitter();
     const out = this.getOutputNode(ctx);
-    const isHammer = weaponId === "war_hammer";
+    const isHammer = weaponId === "great_sword";
     const heavyScale = isHeavy ? 1.25 : 1;
 
     // Low punch / sub-bass thud

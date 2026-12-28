@@ -17,7 +17,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
-REPO_ROOT = "/Users/harshitraj/Desktop/clashforge"
+REPO_ROOT = "/Users/harshitraj/Desktop/non/clashforge"
 IMPORT_FBX = os.path.join(REPO_ROOT, "blender", "imports", "knight_base.fbx")
 ANIMS_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims")
 ANIMS_HM_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims_hm")
@@ -30,39 +30,39 @@ ANIM_CLIPS = [
     ("run", ANIMS_DIR, "sword and shield run.fbx"),
     ("strafe_l", ANIMS_DIR, "sword and shield strafe.fbx"),
     ("strafe_r", ANIMS_DIR, "sword and shield strafe (2).fbx"),
-    ("slash_light", ANIMS_DIR, "sword and shield slash.fbx"),
-    ("slash_heavy", ANIMS_DIR, "sword and shield slash (2).fbx"),
+    ("slash_light", ANIMS_DIR, "sword and shield slash (2).fbx"),
+    ("slash_heavy", ANIMS_DIR, "sword and shield slash.fbx"),
     ("block_idle", ANIMS_DIR, "sword and shield block idle.fbx"),
     ("parry", ANIMS_DIR, "sword and shield block.fbx"),
     ("impact", ANIMS_DIR, "sword and shield impact.fbx"),
     ("death", ANIMS_DIR, "sword and shield death.fbx"),
     ("victory", ANIMS_DIR, "sword and shield power up.fbx"),
     # Two-handed heavy weapon mocap (Great Sword Pack) for war_hammer
-    ("hm_idle", ANIMS_HM_DIR, "great sword idle.fbx"),
-    ("hm_walk", ANIMS_HM_DIR, "great sword walk.fbx"),
-    ("hm_run", ANIMS_HM_DIR, "great sword run.fbx"),
-    ("hm_strafe_l", ANIMS_HM_DIR, "great sword strafe (2).fbx"),
-    ("hm_strafe_r", ANIMS_HM_DIR, "great sword strafe.fbx"),
+    ("hm_idle", ANIMS_HM_DIR, "great sword idle (3).fbx"),
+    ("hm_walk", ANIMS_HM_DIR, "great sword walk (2).fbx"),
+    ("hm_run", ANIMS_HM_DIR, "great sword run (2).fbx"),
+    ("hm_strafe_l", ANIMS_HM_DIR, "great sword strafe (3).fbx"),
+    ("hm_strafe_r", ANIMS_HM_DIR, "great sword strafe (4).fbx"),
     ("hm_slash_light", ANIMS_HM_DIR, "great sword slash.fbx"),
-    ("hm_slash_heavy", ANIMS_HM_DIR, "great sword high spin attack.fbx"),
-    ("hm_block_idle", ANIMS_HM_DIR, "great sword blocking.fbx"),
-    ("hm_parry", ANIMS_HM_DIR, "great sword blocking (2).fbx"),
+    ("hm_slash_heavy", ANIMS_HM_DIR, "great sword slash (4).fbx"),
+    ("hm_block_idle", ANIMS_HM_DIR, "great sword blocking (3).fbx"),
+    ("hm_parry", ANIMS_HM_DIR, "great sword blocking (3).fbx"),
     ("hm_impact", ANIMS_HM_DIR, "great sword impact.fbx"),
-    ("hm_death", ANIMS_HM_DIR, "two handed sword death.fbx"),
-    ("hm_victory", ANIMS_HM_DIR, "great sword power up.fbx"),
+    ("hm_death", ANIMS_HM_DIR, "two handed sword death (2).fbx"),
+    ("hm_victory", ANIMS_HM_DIR, "great sword casting.fbx"),
     # Hand-to-hand boxing mocap for iron_gauntlets
-    ("bx_idle", ANIMS_BX_DIR, "boxing_idle.fbx"),
+    ("bx_idle", ANIMS_BX_DIR, "fighting_idle.fbx"),
     ("bx_walk", ANIMS_BX_DIR, "boxing_walk_forward.fbx"),
     ("bx_walk_back", ANIMS_BX_DIR, "boxing_walk_backward.fbx"),
     ("bx_strafe_l", ANIMS_BX_DIR, "boxing_strafe_left.fbx"),
     ("bx_strafe_r", ANIMS_BX_DIR, "boxing_strafe_right.fbx"),
     ("bx_run", ANIMS_BX_DIR, "boxing_dodge_advance.fbx"),
-    ("bx_slash_light", ANIMS_BX_DIR, "boxing_lead_jab.fbx"),
-    ("bx_slash_heavy", ANIMS_BX_DIR, "boxing_lead_uppercut.fbx"),
+    ("bx_slash_light", ANIMS_BX_DIR, "boxing_jab_cross.fbx"),
+    ("bx_slash_heavy", ANIMS_BX_DIR, "boxing_cross.fbx"),
     ("bx_block_idle", ANIMS_BX_DIR, "boxing_block_center.fbx"),
     ("bx_parry", ANIMS_BX_DIR, "boxing_block_left.fbx"),
     ("bx_impact", ANIMS_BX_DIR, "boxing_hit_head.fbx"),
-    ("bx_death", ANIMS_BX_DIR, "boxing_knockdown.fbx"),
+    ("bx_death", ANIMS_BX_DIR, "boxing_defeat.fbx"),
     ("bx_victory", ANIMS_BX_DIR, "boxing_victory.fbx"),
 ]
 RENDER_DIR = os.path.join(REPO_ROOT, "blender", "renders")

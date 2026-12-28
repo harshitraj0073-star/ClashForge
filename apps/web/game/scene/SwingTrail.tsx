@@ -67,9 +67,9 @@ export function SwingTrail({ slot, stateRef }: SwingTrailProps) {
     mesh.position.set(f.x, 1.05, f.z);
     mesh.rotation.y = -f.facing;
 
-    const isHammer = f.weapon === "war_hammer";
-    const outerRadius = isHammer ? 1.85 : 1.35;
-    const maxWidth = isHammer ? 0.52 : 0.3;
+    const isGreatSword = f.weapon === "great_sword";
+    const outerRadius = isGreatSword ? 1.95 : 1.35;
+    const maxWidth = isGreatSword ? 0.54 : 0.3;
 
     const posAttr = geometry.getAttribute("position") as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;

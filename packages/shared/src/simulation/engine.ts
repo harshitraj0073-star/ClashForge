@@ -9,8 +9,6 @@ import {
   DODGE_SPEED,
   DODGE_STAMINA_COST,
   GUARD_BREAK_STUN_MS,
-  MAX_HP,
-  MAX_STAMINA,
   PARRY_REWARD_STAMINA,
   PARRY_STAMINA_COST,
   PARRY_WINDOW_MS,
@@ -21,6 +19,8 @@ import {
   STAMINA_REGEN_DELAY_MS,
   STAMINA_REGEN_PER_SEC,
 } from "../constants/arena.js";
+import { getCharacterClass } from "../classes/definitions.js";
+import type { CharacterClassId } from "../classes/definitions.js";
 import {
   angleBetween,
   clamp,
@@ -41,6 +41,7 @@ import type {
 } from "../types/game.js";
 import { createNeutralInput } from "../types/game.js";
 import { getWeaponDefinition } from "../weapons/definitions.js";
+import { getEffectiveWeaponHandling } from "../weapons/handling.js";
 
 const PARRY_RETRY_COOLDOWN_MS = 280;
 const FRICTION_PER_SEC = 12;
@@ -50,22 +51,27 @@ export function createFighter(
   slot: PlayerSlot,
   weapon: WeaponId,
   roundsWon = 0,
+  classId: CharacterClassId = "vanguard",
 ): FighterState {
+  const cls = getCharacterClass(classId);
   const x = slot === 0 ? -SPAWN_DISTANCE : SPAWN_DISTANCE;
   const facing = slot === 0 ? 0 : Math.PI;
   return {
     id,
     slot,
     weapon,
+    classId: cls.id,
     x,
     z: 0,
     vx: 0,
     vz: 0,
     facing,
-    hp: MAX_HP,
-    maxHp: MAX_HP,
-    stamina: MAX_STAMINA,
-    maxStamina: MAX_STAMINA,
+    hp: cls.maxHp,
+    maxHp: cls.maxHp,
+    stamina: cls.maxStamina,
+    maxStamina: cls.maxStamina,
+    skillCooldownMs: 0,
+    skillActiveMs: 0,
     action: "IDLE",
     actionTimerMs: 0,
     actionDurationMs: 0,
@@ -87,6 +93,8 @@ export function createMatchState(
   p0Weapon: WeaponId,
   p1Id: string,
   p1Weapon: WeaponId,
+  p0Class: CharacterClassId = "vanguard",
+  p1Class: CharacterClassId = "vanguard",
 ): MatchState {
   return {
     phase: "LOBBY",
@@ -94,8 +102,8 @@ export function createMatchState(
     roundNumber: 1,
     phaseTimerMs: 0,
     fighters: [
-      createFighter(p0Id, 0, p0Weapon, 0),
-      createFighter(p1Id, 1, p1Weapon, 0),
+      createFighter(p0Id, 0, p0Weapon, 0, p0Class),
+      createFighter(p1Id, 1, p1Weapon, 0, p1Class),
     ],
     lastRoundWinnerId: null,
     lastRoundReason: null,
@@ -126,8 +134,8 @@ export function resetForNextRound(
     roundNumber,
     phaseTimerMs: COUNTDOWN_DURATION_MS,
     fighters: [
-      createFighter(f0.id, 0, f0.weapon, resetScores ? 0 : f0.roundsWon),
-      createFighter(f1.id, 1, f1.weapon, resetScores ? 0 : f1.roundsWon),
+      createFighter(f0.id, 0, f0.weapon, resetScores ? 0 : f0.roundsWon, f0.classId),
+      createFighter(f1.id, 1, f1.weapon, resetScores ? 0 : f1.roundsWon, f1.classId),
     ],
     lastRoundWinnerId: null,
     lastRoundReason: null,
@@ -140,7 +148,12 @@ export function startMatch(state: MatchState): MatchState {
   return resetForNextRound(state, 1, true);
 }
 
-export function applyWeaponSwap(state: MatchState, playerId: string, weapon: WeaponId): MatchState {
+export function applyWeaponSwap(
+  state: MatchState,
+  playerId: string,
+  weapon: WeaponId,
+  classId?: CharacterClassId,
+): MatchState {
   const next = cloneMatchState(state);
   if (next.phase !== "LOBBY" && next.phase !== "ROUND_END" && next.phase !== "MATCH_END") {
     return next;
@@ -148,6 +161,14 @@ export function applyWeaponSwap(state: MatchState, playerId: string, weapon: Wea
   const target = next.fighters.find((f) => f.id === playerId);
   if (target) {
     target.weapon = weapon;
+    if (classId) {
+      const cls = getCharacterClass(classId);
+      target.classId = cls.id;
+      target.maxHp = cls.maxHp;
+      target.hp = cls.maxHp;
+      target.maxStamina = cls.maxStamina;
+      target.stamina = cls.maxStamina;
+    }
   }
   return next;
 }
@@ -194,13 +215,15 @@ function startAttack(
   kind: AttackKind,
 ): void {
   const spec = getWeaponDefinition(f.weapon).attacks[kind];
-  if (f.stamina < spec.staminaCost) {
+  const handling = getEffectiveWeaponHandling(f.classId, f.weapon);
+  const staminaCost = Math.round(spec.staminaCost * handling.staminaCostMult);
+  if (f.stamina < staminaCost) {
     return;
   }
-  spendStamina(f, spec.staminaCost);
+  spendStamina(f, staminaCost);
   f.action = "ATTACK_STARTUP";
   f.actionTimerMs = 0;
-  f.actionDurationMs = spec.startupMs;
+  f.actionDurationMs = Math.round(spec.startupMs * handling.startupMult);
   f.activeAttack = kind;
   f.hasHitThisSwing = false;
   f.facing = angleBetween(f.x, f.z, opponent.x, opponent.z);
@@ -209,7 +232,7 @@ function startAttack(
 
   pushEvent(state, events, "ATTACK_START", f, opponent, {
     attackKind: kind,
-    staminaDelta: -spec.staminaCost,
+    staminaDelta: -staminaCost,
   });
 }
 
@@ -221,11 +244,12 @@ function startDodge(
   opponent: FighterState,
 ): void {
   const weaponDef = getWeaponDefinition(f.weapon);
+  const classDef = getCharacterClass(f.classId);
   if (f.dodgeCooldownMs > 0 || f.stamina < DODGE_STAMINA_COST) {
     return;
   }
   spendStamina(f, DODGE_STAMINA_COST);
-  f.dodgeCooldownMs = DODGE_COOLDOWN_MS * weaponDef.dodgeCooldownMultiplier;
+  f.dodgeCooldownMs = DODGE_COOLDOWN_MS * weaponDef.dodgeCooldownMultiplier * classDef.dodgeCooldownMult;
 
   const move = clampVectorLength(input.moveX, input.moveZ, 1);
   if (Math.hypot(move.x, move.z) > 0.1) {
@@ -295,8 +319,34 @@ function updateFighterState(
   // Tick cooldowns & regen delay
   f.dodgeCooldownMs = Math.max(0, f.dodgeCooldownMs - dtMs);
   f.parryCooldownMs = Math.max(0, f.parryCooldownMs - dtMs);
+  f.skillCooldownMs = Math.max(0, f.skillCooldownMs - dtMs);
+  f.skillActiveMs = Math.max(0, f.skillActiveMs - dtMs);
   f.staminaRegenDelayMs = Math.max(0, f.staminaRegenDelayMs - dtMs);
   f.lastProcessedInputSeq = Math.max(f.lastProcessedInputSeq, input.seq);
+
+  // Server-authoritative class skill activation (E key)
+  if (input.skill && f.skillCooldownMs <= 0 && f.action !== "KO" && f.action !== "VICTORY") {
+    const classDef = getCharacterClass(f.classId);
+    f.skillCooldownMs = classDef.skillCooldownMs;
+    f.skillActiveMs = classDef.skillDurationMs;
+    if (classDef.skillId === "phantom_step") {
+      // High-speed forward/move-direction blink dash with i-frames
+      const move = clampVectorLength(input.moveX, input.moveZ, 1);
+      if (Math.hypot(move.x, move.z) > 0.1) {
+        f.dodgeDirX = move.x;
+        f.dodgeDirZ = move.z;
+      } else {
+        f.dodgeDirX = Math.cos(f.facing);
+        f.dodgeDirZ = Math.sin(f.facing);
+      }
+      f.action = "DODGE";
+      f.actionTimerMs = 0;
+      f.actionDurationMs = classDef.skillDurationMs;
+      f.vx = f.dodgeDirX * DODGE_SPEED * 1.45;
+      f.vz = f.dodgeDirZ * DODGE_SPEED * 1.45;
+      pushEvent(state, events, "DODGE", f, null);
+    }
+  }
 
   // Stamina regeneration when allowed
   if (
@@ -333,9 +383,10 @@ function updateFighterState(
       f.actionTimerMs += dtMs;
       if (f.actionTimerMs >= f.actionDurationMs) {
         const spec = weaponDef.attacks[f.activeAttack ?? "light"];
+        const handling = getEffectiveWeaponHandling(f.classId, f.weapon);
         f.action = "ATTACK_RECOVERY";
         f.actionTimerMs -= f.actionDurationMs;
-        f.actionDurationMs = spec.recoveryMs;
+        f.actionDurationMs = Math.round(spec.recoveryMs * handling.recoveryMult);
       }
       break;
     }
@@ -426,8 +477,12 @@ function updateFighterState(
   // Movement velocity application
   if (f.action === "IDLE" || f.action === "MOVE" || f.action === "BLOCK" || f.action === "PARRY_WINDOW") {
     const move = clampVectorLength(input.moveX, input.moveZ, 1);
+    const classDef = getCharacterClass(f.classId);
+    const handling = getEffectiveWeaponHandling(f.classId, f.weapon);
     const speedMult =
       weaponDef.moveSpeedMultiplier *
+      classDef.speedMult *
+      handling.moveSpeedMult *
       (f.action === "BLOCK" || f.action === "PARRY_WINDOW" ? BLOCK_MOVE_MULTIPLIER : 1);
     const speed = BASE_MOVE_SPEED * speedMult;
     f.vx = move.x * speed;
@@ -471,8 +526,11 @@ function resolveAttackHit(
     return;
   }
 
-  // 1. Dodge i-frames avoid damage completely (and keep swing able to finish without hitting).
-  if (defender.action === "DODGE" && defender.actionTimerMs <= DODGE_IFRAME_MS) {
+  const attackerClass = getCharacterClass(attacker.classId);
+  const defenderClass = getCharacterClass(defender.classId);
+
+  // 1. Dodge i-frames (including Duelist Phantom Step) avoid damage completely.
+  if (defender.action === "DODGE" && (defender.actionTimerMs <= DODGE_IFRAME_MS || (defender.classId === "duelist" && defender.skillActiveMs > 0))) {
     return;
   }
 
@@ -481,6 +539,23 @@ function resolveAttackHit(
 
   const dirX = Math.cos(attacker.facing);
   const dirZ = Math.sin(attacker.facing);
+
+  // 1b. Vanguard Iron Counter active stance -> 0 dmg, +25 stamina, 900ms PARRY_STAGGER on attacker
+  if (defender.classId === "vanguard" && defender.skillActiveMs > 0) {
+    defender.skillActiveMs = 0;
+    defender.stamina = clamp(defender.stamina + 25, 0, defender.maxStamina);
+    attacker.action = "PARRY_STAGGER";
+    attacker.actionTimerMs = 0;
+    attacker.actionDurationMs = 900;
+    attacker.activeAttack = null;
+    attacker.vx = -dirX * 3.4;
+    attacker.vz = -dirZ * 3.4;
+    pushEvent(state, events, "PARRY", defender, attacker, {
+      attackKind: attacker.activeAttack ?? undefined,
+      staminaDelta: 25,
+    });
+    return;
+  }
 
   // 2. Parry Window -> negates damage, staggers attacker, rewards defender stamina.
   if (defender.action === "PARRY_WINDOW") {
@@ -537,19 +612,30 @@ function resolveAttackHit(
     return;
   }
 
-  // 4. Clean unblocked HIT.
-  defender.hp = clamp(defender.hp - spec.damage, 0, defender.maxHp);
-  defender.vx = dirX * spec.knockback;
-  defender.vz = dirZ * spec.knockback;
-  defender.action = "HIT_STUN";
-  defender.actionTimerMs = 0;
-  defender.actionDurationMs = spec.hitStunMs;
-  defender.activeAttack = null;
-  defender.hasHitThisSwing = false;
+  // 4. Clean unblocked HIT (with class damage dealt/taken multipliers + Juggernaut Unstoppable).
+  const attackerHandling = getEffectiveWeaponHandling(attacker.classId, attacker.weapon);
+  const scaledDamage = Math.max(1, Math.round(spec.damage * attackerClass.dmgDealtMult * defenderClass.dmgTakenMult));
+  const kbMult =
+    attackerHandling.knockbackMult *
+    (attacker.classId === "juggernaut" && attacker.skillActiveMs > 0 ? 1.15 : 1.0);
+  defender.hp = clamp(defender.hp - scaledDamage, 0, defender.maxHp);
+  defender.vx = dirX * spec.knockback * kbMult;
+  defender.vz = dirZ * spec.knockback * kbMult;
+  const ignoreLightStun =
+    defender.classId === "juggernaut" &&
+    defender.skillActiveMs > 0 &&
+    attacker.activeAttack === "light";
+  if (!ignoreLightStun) {
+    defender.action = "HIT_STUN";
+    defender.actionTimerMs = 0;
+    defender.actionDurationMs = spec.hitStunMs;
+    defender.activeAttack = null;
+    defender.hasHitThisSwing = false;
+  }
 
   pushEvent(state, events, "HIT", attacker, defender, {
-    attackKind: attacker.activeAttack,
-    damage: spec.damage,
+    attackKind: attacker.activeAttack ?? undefined,
+    damage: scaledDamage,
   });
 
   if (defender.hp <= 0) {

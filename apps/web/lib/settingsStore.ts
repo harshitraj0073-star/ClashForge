@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { PlayerSlot, WeaponId } from "@clashforge/shared";
+import type { CharacterClassId, PlayerSlot, WeaponId } from "@clashforge/shared";
 import type { CameraMode } from "@/game/scene/DuelCamera";
 
 export type HeraldryId =
@@ -49,12 +49,14 @@ export interface KeybindSettings {
   heavy: string;
   block: string;
   dodge: string;
+  skill: string;
   camera: string;
   emote: string;
 }
 
 export interface LockerSettings {
   defaultWeapon: WeaponId;
+  defaultClass: CharacterClassId;
   heraldryId: HeraldryId;
 }
 
@@ -84,11 +86,13 @@ export const DEFAULT_SETTINGS: ClashforgeSettings = {
     heavy: "KeyK",
     block: "Space",
     dodge: "ShiftLeft",
+    skill: "KeyE",
     camera: "KeyC",
     emote: "KeyZ",
   },
   locker: {
     defaultWeapon: "sword_shield",
+    defaultClass: "vanguard",
     heraldryId: "royal_cobalt",
   },
 };
@@ -128,11 +132,15 @@ function sanitizeSettings(raw: unknown): ClashforgeSettings {
   const showFps = typeof v.showFps === "boolean" ? v.showFps : DEFAULT_SETTINGS.video.showFps;
 
   const defaultWeapon: WeaponId =
-    l.defaultWeapon === "war_hammer" ||
-    l.defaultWeapon === "sword_shield" ||
-    l.defaultWeapon === "iron_gauntlets"
-      ? l.defaultWeapon
-      : DEFAULT_SETTINGS.locker.defaultWeapon;
+    l.defaultWeapon === "war_hammer" || l.defaultWeapon === "great_sword"
+      ? "great_sword"
+      : l.defaultWeapon === "sword_shield" || l.defaultWeapon === "iron_gauntlets"
+        ? l.defaultWeapon
+        : DEFAULT_SETTINGS.locker.defaultWeapon;
+  const defaultClass: CharacterClassId =
+    l.defaultClass === "duelist" || l.defaultClass === "juggernaut" || l.defaultClass === "vanguard"
+      ? l.defaultClass
+      : DEFAULT_SETTINGS.locker.defaultClass;
   const heraldryId: HeraldryId = VALID_HERALDRY.has(String(l.heraldryId))
     ? (String(l.heraldryId) as HeraldryId)
     : DEFAULT_SETTINGS.locker.heraldryId;
@@ -153,10 +161,11 @@ function sanitizeSettings(raw: unknown): ClashforgeSettings {
       heavy: strKey(k.heavy, DEFAULT_SETTINGS.keybinds.heavy),
       block: strKey(k.block, DEFAULT_SETTINGS.keybinds.block),
       dodge: strKey(k.dodge, DEFAULT_SETTINGS.keybinds.dodge),
+      skill: strKey(k.skill, DEFAULT_SETTINGS.keybinds.skill),
       camera: strKey(k.camera, DEFAULT_SETTINGS.keybinds.camera),
       emote: strKey(k.emote, DEFAULT_SETTINGS.keybinds.emote),
     },
-    locker: { defaultWeapon, heraldryId },
+    locker: { defaultWeapon, defaultClass, heraldryId },
   };
 }
 

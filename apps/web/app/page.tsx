@@ -12,7 +12,13 @@ import {
   Shield,
   Swords,
 } from "lucide-react";
-import { getWeaponDefinition, isValidRoomCode, normalizeRoomCode } from "@clashforge/shared";
+import {
+  CHARACTER_CLASS_LIST,
+  getCharacterClass,
+  getWeaponDefinition,
+  isValidRoomCode,
+  normalizeRoomCode,
+} from "@clashforge/shared";
 import type { Difficulty } from "@clashforge/shared";
 import { LobbyHeroScene } from "@/components/LobbyHeroScene";
 import { HeraldryLocker } from "@/components/hud/HeraldryLocker";
@@ -20,6 +26,7 @@ import { SettingsDrawer } from "@/components/hud/SettingsDrawer";
 import {
   formatKeyCode,
   getHeraldryPalette,
+  updateLockerSettings,
   useClashforgeSettings,
 } from "@/lib/settingsStore";
 
@@ -49,7 +56,7 @@ function LandingContent() {
   }, [router, searchParams]);
 
   const handleCreateDuel = () => {
-    router.push("/arena?mode=create");
+    router.push(`/arena?mode=create&class=${settings.locker.defaultClass}`);
   };
 
   const handleCopyShareUrl = async () => {
@@ -70,11 +77,11 @@ function LandingContent() {
       return;
     }
     setError(null);
-    router.push(`/arena?room=${code}`);
+    router.push(`/arena?room=${code}&class=${settings.locker.defaultClass}`);
   };
 
   const handlePractice = () => {
-    router.push(`/arena?mode=bot&difficulty=${difficulty}`);
+    router.push(`/arena?mode=bot&difficulty=${difficulty}&class=${settings.locker.defaultClass}`);
   };
 
   return (
@@ -84,6 +91,7 @@ function LandingContent() {
         <LobbyHeroScene
           weapon={settings.locker.defaultWeapon}
           heraldryColor={palette.primary}
+          classId={settings.locker.defaultClass}
         />
       </div>
 
@@ -96,10 +104,10 @@ function LandingContent() {
         }}
       />
 
-      {/* Foreground HUD Shell */}
-      <div className="relative z-20 flex min-h-screen flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
+      {/* Foreground HUD Shell (pointer-events-none lets drags pass through to 3D 360° turntable) */}
+      <div className="pointer-events-none relative z-20 flex min-h-screen flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
         {/* Top Bar */}
-        <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
+        <header className="pointer-events-auto mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-3 rounded-2xl border border-amber-900/20 bg-[#f6efe2]/85 px-4 py-2 shadow-sm backdrop-blur-md">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-900 text-amber-400">
               <Swords className="h-5 w-5" />
@@ -141,7 +149,7 @@ function LandingContent() {
         {/* Center Split Overlay (keeps center 3D knight unobstructed) */}
         <section className="mx-auto my-auto grid w-full max-w-6xl grid-cols-1 items-center gap-5 py-6 lg:grid-cols-[310px_1fr_310px]">
           {/* Left: Practice vs AI Bot */}
-          <div className="rounded-2xl border border-amber-900/20 bg-[#f6efe2]/88 p-5 shadow-xl backdrop-blur-md">
+          <div className="pointer-events-auto rounded-2xl border border-amber-900/20 bg-[#f6efe2]/88 p-5 shadow-xl backdrop-blur-md">
             <div className="flex items-center justify-between">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-900 text-amber-300">
                 <Bot className="h-5 w-5" />
@@ -158,6 +166,36 @@ function LandingContent() {
             </p>
 
             <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-stone-900/10 p-1">
+              {CHARACTER_CLASS_LIST.map((cls) => {
+                const active = settings.locker.defaultClass === cls.id;
+                return (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => updateLockerSettings({ defaultClass: cls.id })}
+                    className={`rounded-lg px-2 py-1.5 text-center transition ${
+                      active
+                        ? "bg-stone-900 text-amber-50 shadow-sm"
+                        : "text-stone-700 hover:bg-white/60"
+                    }`}
+                  >
+                    <div className="text-[11px] font-black">{cls.label}</div>
+                    <div className={`text-[9px] font-bold ${active ? "text-amber-300" : "text-stone-500"}`}>
+                      {cls.maxHp} HP
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-2 text-[10px] font-semibold text-stone-600">
+              {getCharacterClass(settings.locker.defaultClass).label} ·{" "}
+              {getCharacterClass(settings.locker.defaultClass).maxHp} HP ·{" "}
+              {getCharacterClass(settings.locker.defaultClass).weightLabel} · [E]{" "}
+              {getCharacterClass(settings.locker.defaultClass).skillLabel}
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-stone-900/10 p-1">
               {(["easy", "medium", "hard"] as const).map((level) => (
                 <button
                   key={level}
@@ -198,7 +236,7 @@ function LandingContent() {
           <div className="hidden min-h-[340px] lg:block" aria-hidden="true" />
 
           {/* Right: Private Duel Host + Join Friend */}
-          <div className="flex flex-col gap-4">
+          <div className="pointer-events-auto flex flex-col gap-4">
             {/* Create Private Duel */}
             <div className="rounded-2xl border border-sky-900/20 bg-[#f6efe2]/88 p-5 shadow-xl backdrop-blur-md">
               <div className="flex items-center justify-between">
@@ -279,7 +317,7 @@ function LandingContent() {
         </section>
 
         {/* Bottom MacBook-First Control Strip */}
-        <footer className="mx-auto flex w-full max-w-4xl justify-center">
+        <footer className="pointer-events-auto mx-auto flex w-full max-w-4xl justify-center">
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-amber-900/20 bg-[#f6efe2]/90 px-5 py-2 font-mono text-[11px] font-semibold text-stone-700 shadow-md backdrop-blur-md">
             <span>
               <strong className="text-stone-950">[WASD]</strong> Move

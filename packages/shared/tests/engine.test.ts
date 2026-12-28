@@ -13,6 +13,7 @@ import {
   applyWeaponSwap,
   createMatchState,
   createNeutralInput,
+  getEffectiveWeaponHandling,
   isInHitArc,
   startMatch,
   stepMatch,
@@ -57,7 +58,7 @@ function placeClose(state: MatchState, distance = 1.6): MatchState {
 
 describe("Clashforge shared combat engine", () => {
   it("clamps fighters strictly inside circular arena boundary", () => {
-    let s = advanceActive(createMatchState("p1", "sword_shield", "p2", "war_hammer"));
+    let s = advanceActive(createMatchState("p1", "sword_shield", "p2", "great_sword"));
     const res = runTicks(s, 120, (_st, i) => ({
       p1: { ...createNeutralInput(i), moveX: -1, moveZ: 0 },
       p2: { ...createNeutralInput(i), moveX: 1, moveZ: 1 },
@@ -69,7 +70,7 @@ describe("Clashforge shared combat engine", () => {
   });
 
   it("is deterministic given identical inputs", () => {
-    const base = placeClose(advanceActive(createMatchState("p1", "sword_shield", "p2", "war_hammer")));
+    const base = placeClose(advanceActive(createMatchState("p1", "sword_shield", "p2", "great_sword")));
     const script = (_st: MatchState, i: number): Record<string, PlayerInput> => ({
       p1: { ...createNeutralInput(i), moveX: i < 10 ? 1 : 0, attackLight: i === 5 },
       p2: { ...createNeutralInput(i), blockHeld: i >= 8 && i <= 15 },
@@ -96,25 +97,25 @@ describe("Clashforge shared combat engine", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]?.damage).toBe(WEAPON_DEFINITIONS.sword_shield.attacks.light.damage);
     expect(res.state.fighters[1].hp).toBe(
-      MAX_HP - WEAPON_DEFINITIONS.sword_shield.attacks.light.damage,
+      res.state.fighters[1].maxHp - WEAPON_DEFINITIONS.sword_shield.attacks.light.damage,
     );
   });
 
   it("drains stamina on attack and regenerates after delay", () => {
-    const s = advanceActive(createMatchState("p1", "war_hammer", "p2", "sword_shield"));
+    const s = advanceActive(createMatchState("p1", "great_sword", "p2", "sword_shield"));
     const afterSwing = runTicks(s, 2, (_st, i) => ({
       p1: { ...createNeutralInput(i), attackHeavy: i === 0 },
       p2: createNeutralInput(i),
     }));
     expect(afterSwing.state.fighters[0].stamina).toBe(
-      MAX_STAMINA - WEAPON_DEFINITIONS.war_hammer.attacks.heavy.staminaCost,
+      afterSwing.state.fighters[0].maxStamina - WEAPON_DEFINITIONS.great_sword.attacks.heavy.staminaCost,
     );
     const afterRegen = runTicks(afterSwing.state, 80, (_st, i) => ({
       p1: createNeutralInput(i + 10),
       p2: createNeutralInput(i + 10),
     }));
     expect(afterRegen.state.fighters[0].stamina).toBeGreaterThan(
-      MAX_STAMINA - WEAPON_DEFINITIONS.war_hammer.attacks.heavy.staminaCost,
+      MAX_STAMINA - WEAPON_DEFINITIONS.great_sword.attacks.heavy.staminaCost,
     );
   });
 
@@ -132,13 +133,13 @@ describe("Clashforge shared combat engine", () => {
     const parries = res.events.filter((e) => e.type === "PARRY");
     expect(parries).toHaveLength(1);
     expect(parries[0]?.actorId).toBe("p2");
-    expect(res.state.fighters[1].hp).toBe(MAX_HP);
+    expect(res.state.fighters[1].hp).toBe(res.state.fighters[1].maxHp);
     expect(res.state.fighters[0].action).toBe("PARRY_STAGGER");
   });
 
   it("transitions to BLOCK after parry window expires, deals chip damage, and triggers GUARD_BREAK at 0 stamina", () => {
-    let s = placeClose(advanceActive(createMatchState("p1", "war_hammer", "p2", "sword_shield")), 1.8);
-    // Exhaust p2's stamina slightly so war_hammer heavy triggers GUARD_BREAK
+    let s = placeClose(advanceActive(createMatchState("p1", "great_sword", "p2", "sword_shield")), 1.8);
+    // Exhaust p2's stamina slightly so great_sword heavy triggers GUARD_BREAK
     s.fighters[1].stamina = 30;
     const res = runTicks(s, 22, (_st, i) => ({
       p1: { ...createNeutralInput(i), attackHeavy: i === 0 },
@@ -148,7 +149,7 @@ describe("Clashforge shared combat engine", () => {
     const guardBreaks = res.events.filter((e) => e.type === "GUARD_BREAK");
     expect(guardBreaks).toHaveLength(1);
     expect(res.state.fighters[1].action).toBe("GUARD_BROKEN");
-    expect(res.state.fighters[1].hp).toBeLessThan(MAX_HP);
+    expect(res.state.fighters[1].hp).toBeLessThan(res.state.fighters[1].maxHp);
   });
 
   it("awards dodge i-frames so well-timed dodge avoids incoming damage", () => {
@@ -158,11 +159,11 @@ describe("Clashforge shared combat engine", () => {
       p2: { ...createNeutralInput(i), dodge: i === 2, moveX: 0, moveZ: 1 },
     }));
     expect(res.events.filter((e) => e.type === "HIT")).toHaveLength(0);
-    expect(res.state.fighters[1].hp).toBe(MAX_HP);
+    expect(res.state.fighters[1].hp).toBe(res.state.fighters[1].maxHp);
   });
 
   it("completes a Best-of-3 match via KOs and allows weapon swap between rounds", () => {
-    let s = advanceActive(createMatchState("p1", "war_hammer", "p2", "sword_shield"));
+    let s = advanceActive(createMatchState("p1", "great_sword", "p2", "sword_shield"));
     s = placeClose(s, 1.5);
     s.fighters[1].hp = 10;
 
@@ -176,8 +177,8 @@ describe("Clashforge shared combat engine", () => {
     expect(r.state.lastRoundReason).toBe("KO");
 
     // Swap p2 weapon between rounds
-    let swapped = applyWeaponSwap(r.state, "p2", "war_hammer");
-    expect(swapped.fighters[1].weapon).toBe("war_hammer");
+    let swapped = applyWeaponSwap(r.state, "p2", "great_sword");
+    expect(swapped.fighters[1].weapon).toBe("great_sword");
 
     // Finish ROUND_END + COUNTDOWN
     const waitTicks = Math.ceil((ROUND_END_DURATION_MS + COUNTDOWN_DURATION_MS + 200) / FIXED_DT_MS);
@@ -216,8 +217,8 @@ describe("Clashforge shared combat engine", () => {
   });
 
   it("refuses to start an attack when stamina is below the full staminaCost", () => {
-    let s = advanceActive(createMatchState("p1", "war_hammer", "p2", "sword_shield"));
-    const heavyCost = WEAPON_DEFINITIONS.war_hammer.attacks.heavy.staminaCost;
+    let s = advanceActive(createMatchState("p1", "great_sword", "p2", "sword_shield"));
+    const heavyCost = WEAPON_DEFINITIONS.great_sword.attacks.heavy.staminaCost;
     s.fighters[0].stamina = heavyCost - 1;
     const res = runTicks(s, 3, (_st, i) => ({
       p1: { ...createNeutralInput(i), attackHeavy: i === 0 },
@@ -242,6 +243,40 @@ describe("Clashforge shared combat engine", () => {
     }));
     const hit = res.events.find((e) => e.type === "HIT" && e.actorId === "p1");
     expect(hit).toBeDefined();
-    expect(res.state.fighters[1].hp).toBe(100 - gauntlets.attacks.light.damage);
+    expect(res.state.fighters[1].hp).toBe(res.state.fighters[1].maxHp - gauntlets.attacks.light.damage);
+  });
+
+  it("initializes Duelist (160 HP), Vanguard (220 HP), and Juggernaut (300 HP) classes and triggers E skills", () => {
+    const m = createMatchState("p1", "sword_shield", "p2", "great_sword", "duelist", "juggernaut");
+    expect(m.fighters[0].maxHp).toBe(160);
+    expect(m.fighters[0].maxStamina).toBe(135);
+    expect(m.fighters[1].maxHp).toBe(300);
+    expect(m.fighters[1].maxStamina).toBe(95);
+
+    const active = { ...startMatch(m), phase: "ACTIVE" as const, phaseTimerMs: 60_000 };
+    const stepped = stepMatch(
+      active,
+      {
+        p1: { ...createNeutralInput(1), skill: true },
+        p2: { ...createNeutralInput(1), skill: true },
+      },
+      FIXED_DT_MS,
+    );
+    expect(stepped.nextState.fighters[0].skillCooldownMs).toBeGreaterThan(0);
+    expect(stepped.nextState.fighters[0].action).toBe("DODGE");
+    expect(stepped.nextState.fighters[1].skillCooldownMs).toBeGreaterThan(0);
+    expect(stepped.nextState.fighters[1].skillActiveMs).toBeGreaterThan(0);
+  });
+
+  it("applies class × weapon handling multipliers (Duelist+Great Sword heavier than Juggernaut+Great Sword)", () => {
+    const duelistGS = getEffectiveWeaponHandling("duelist", "great_sword");
+    const juggernautGS = getEffectiveWeaponHandling("juggernaut", "great_sword");
+    const duelistGauntlets = getEffectiveWeaponHandling("duelist", "iron_gauntlets");
+    expect(duelistGS.startupMult).toBeGreaterThan(juggernautGS.startupMult);
+    expect(duelistGS.staminaCostMult).toBeGreaterThan(juggernautGS.staminaCostMult);
+    expect(duelistGS.moveSpeedMult).toBeLessThan(juggernautGS.moveSpeedMult);
+    expect(duelistGS.label).toBe("Heavy Load");
+    expect(juggernautGS.label).toBe("Colossal Synergy");
+    expect(duelistGauntlets.label).toBe("Agile Synergy");
   });
 });

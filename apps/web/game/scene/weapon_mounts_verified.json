@@ -1,0 +1,921 @@
+{
+  "threeJsConvention": {
+    "coordinateSystem": "glTF Y-up (right-handed)",
+    "attachment": "Attach weapon root directly as child of bone object after compensating armature world scale (set scale = localScale / boneWorldScale).",
+    "rotationOrder": "XYZ (radians) or quaternion XYZW"
+  },
+  "classes": {
+    "Duelist": {
+      "sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_sword",
+        "worldExtentMeters": 0.845,
+        "headClearanceMeters": 0.9829,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 41,
+        "swingPeakCollisions": 0,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.03,
+            0.08,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -70,
+            16,
+            -22
+          ],
+          "localScale": [
+            0.80899,
+            0.80899,
+            0.80899
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.03,
+            0.02,
+            -0.08
+          ],
+          "localRotQuatXYZW": [
+            -0.535806,
+            -0.076421,
+            -0.220288,
+            0.811508
+          ],
+          "localRotEulerXYZ": [
+            -1.22173,
+            0.27925,
+            -0.38397
+          ],
+          "localScale": [
+            0.80899,
+            0.80899,
+            0.80899
+          ]
+        }
+      },
+      "shield": {
+        "bone": "mixamorig:LeftForeArm",
+        "mesh": "mesh_shield",
+        "worldExtentMeters": 0.6509,
+        "headClearanceMeters": 0.9496,
+        "dotOutward": 0.9287,
+        "idleCollisions": 176,
+        "blockCollisions": 81,
+        "swingPeakCollisions": 324,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.08,
+            0.04,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -10,
+            90,
+            15
+          ],
+          "localScale": [
+            0.68571,
+            0.68571,
+            0.68571
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.08,
+            0.02,
+            -0.04
+          ],
+          "localRotQuatXYZW": [
+            -0.153046,
+            0.153046,
+            -0.690346,
+            0.690346
+          ],
+          "localRotEulerXYZ": [
+            -0.17453,
+            1.5708,
+            0.2618
+          ],
+          "localScale": [
+            0.68571,
+            0.68571,
+            0.68571
+          ]
+        }
+      },
+      "great_sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_great_sword",
+        "worldExtentMeters": 1.2329,
+        "headClearanceMeters": 1.1221,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 0,
+        "swingPeakCollisions": 0,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.02,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -52,
+            26,
+            -12
+          ],
+          "localScale": [
+            0.79379,
+            0.79379,
+            0.79379
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.02,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.403662,
+            0.00653,
+            -0.245725,
+            0.881268
+          ],
+          "localRotEulerXYZ": [
+            -0.90757,
+            0.45379,
+            -0.20944
+          ],
+          "localScale": [
+            0.79379,
+            0.79379,
+            0.79379
+          ]
+        }
+      },
+      "gauntlet_l": {
+        "bone": "mixamorig:LeftHand",
+        "mesh": "mesh_gauntlet_l",
+        "worldExtentMeters": 0.3696,
+        "headClearanceMeters": 0.4511,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 9,
+        "swingPeakCollisions": 10,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.72581,
+            0.72581,
+            0.72581
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.72581,
+            0.72581,
+            0.72581
+          ]
+        }
+      },
+      "gauntlet_r": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_gauntlet_r",
+        "worldExtentMeters": 0.3633,
+        "headClearanceMeters": 0.2071,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 42,
+        "swingPeakCollisions": 11,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.72581,
+            0.72581,
+            0.72581
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.72581,
+            0.72581,
+            0.72581
+          ]
+        }
+      },
+      "battle_axe": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_battle_axe",
+        "worldExtentMeters": 0.9564,
+        "headClearanceMeters": 1.0059,
+        "dotOutward": null,
+        "idleCollisions": 14,
+        "blockCollisions": 0,
+        "swingPeakCollisions": 116,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.03,
+            0.08,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -62,
+            30,
+            -20
+          ],
+          "localScale": [
+            0.71591,
+            0.71591,
+            0.71591
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.03,
+            0.02,
+            -0.08
+          ],
+          "localRotQuatXYZW": [
+            -0.451407,
+            -0.012497,
+            -0.304869,
+            0.838529
+          ],
+          "localRotEulerXYZ": [
+            -1.0821,
+            0.5236,
+            -0.34907
+          ],
+          "localScale": [
+            0.71591,
+            0.71591,
+            0.71591
+          ]
+        }
+      }
+    },
+    "Vanguard": {
+      "sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_sword",
+        "worldExtentMeters": 0.9924,
+        "headClearanceMeters": 0.9961,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 45,
+        "swingPeakCollisions": 0,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.02,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -48,
+            20,
+            -10
+          ],
+          "localScale": [
+            0.89888,
+            0.89888,
+            0.89888
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.02,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.385207,
+            -0.008051,
+            -0.192943,
+            0.902399
+          ],
+          "localRotEulerXYZ": [
+            -0.83776,
+            0.34907,
+            -0.17453
+          ],
+          "localScale": [
+            0.89888,
+            0.89888,
+            0.89888
+          ]
+        }
+      },
+      "shield": {
+        "bone": "mixamorig:LeftForeArm",
+        "mesh": "mesh_shield",
+        "worldExtentMeters": 0.6919,
+        "headClearanceMeters": 1.0116,
+        "dotOutward": 0.9223,
+        "idleCollisions": 162,
+        "blockCollisions": 107,
+        "swingPeakCollisions": 73,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.12,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            0,
+            75,
+            20
+          ],
+          "localScale": [
+            0.7619,
+            0.7619,
+            0.7619
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.12,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.10571,
+            0.137764,
+            -0.599513,
+            0.781301
+          ],
+          "localRotEulerXYZ": [
+            0.0,
+            1.309,
+            0.34907
+          ],
+          "localScale": [
+            0.7619,
+            0.7619,
+            0.7619
+          ]
+        }
+      },
+      "great_sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_great_sword",
+        "worldExtentMeters": 1.1341,
+        "headClearanceMeters": 1.2049,
+        "dotOutward": null,
+        "idleCollisions": 24,
+        "blockCollisions": 0,
+        "swingPeakCollisions": 0,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.02,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -58,
+            18,
+            -14
+          ],
+          "localScale": [
+            0.88199,
+            0.88199,
+            0.88199
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.02,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.458597,
+            -0.030001,
+            -0.194157,
+            0.866655
+          ],
+          "localRotEulerXYZ": [
+            -1.01229,
+            0.31416,
+            -0.24435
+          ],
+          "localScale": [
+            0.88199,
+            0.88199,
+            0.88199
+          ]
+        }
+      },
+      "gauntlet_l": {
+        "bone": "mixamorig:LeftHand",
+        "mesh": "mesh_gauntlet_l",
+        "worldExtentMeters": 0.4105,
+        "headClearanceMeters": 0.4947,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 41,
+        "swingPeakCollisions": 18,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.80645,
+            0.80645,
+            0.80645
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.80645,
+            0.80645,
+            0.80645
+          ]
+        }
+      },
+      "gauntlet_r": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_gauntlet_r",
+        "worldExtentMeters": 0.4039,
+        "headClearanceMeters": 0.2705,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 27,
+        "swingPeakCollisions": 78,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.80645,
+            0.80645,
+            0.80645
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.80645,
+            0.80645,
+            0.80645
+          ]
+        }
+      },
+      "battle_axe": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_battle_axe",
+        "worldExtentMeters": 1.0445,
+        "headClearanceMeters": 0.9827,
+        "dotOutward": null,
+        "idleCollisions": 0,
+        "blockCollisions": 0,
+        "swingPeakCollisions": 9,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.02,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -52,
+            26,
+            -12
+          ],
+          "localScale": [
+            0.79545,
+            0.79545,
+            0.79545
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.02,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.403662,
+            0.00653,
+            -0.245725,
+            0.881268
+          ],
+          "localRotEulerXYZ": [
+            -0.90757,
+            0.45379,
+            -0.20944
+          ],
+          "localScale": [
+            0.79545,
+            0.79545,
+            0.79545
+          ]
+        }
+      }
+    },
+    "Juggernaut": {
+      "sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_sword",
+        "worldExtentMeters": 1.0476,
+        "headClearanceMeters": 1.1223,
+        "dotOutward": null,
+        "idleCollisions": 166,
+        "blockCollisions": 138,
+        "swingPeakCollisions": 139,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.03,
+            0.08,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -62,
+            30,
+            -20
+          ],
+          "localScale": [
+            0.98876,
+            0.98876,
+            0.98876
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.03,
+            0.02,
+            -0.08
+          ],
+          "localRotQuatXYZW": [
+            -0.451407,
+            -0.012497,
+            -0.304869,
+            0.838529
+          ],
+          "localRotEulerXYZ": [
+            -1.0821,
+            0.5236,
+            -0.34907
+          ],
+          "localScale": [
+            0.98876,
+            0.98876,
+            0.98876
+          ]
+        }
+      },
+      "shield": {
+        "bone": "mixamorig:LeftForeArm",
+        "mesh": "mesh_shield",
+        "worldExtentMeters": 0.7104,
+        "headClearanceMeters": 1.1687,
+        "dotOutward": 0.8941,
+        "idleCollisions": 156,
+        "blockCollisions": 108,
+        "swingPeakCollisions": 220,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.12,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            0,
+            105,
+            10
+          ],
+          "localScale": [
+            0.8381,
+            0.8381,
+            0.8381
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.12,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.069145,
+            0.053057,
+            -0.790334,
+            0.606445
+          ],
+          "localRotEulerXYZ": [
+            0.0,
+            1.8326,
+            0.17453
+          ],
+          "localScale": [
+            0.8381,
+            0.8381,
+            0.8381
+          ]
+        }
+      },
+      "great_sword": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_great_sword",
+        "worldExtentMeters": 1.4775,
+        "headClearanceMeters": 1.1379,
+        "dotOutward": null,
+        "idleCollisions": 434,
+        "blockCollisions": 305,
+        "swingPeakCollisions": 334,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.02,
+            0.06,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -48,
+            20,
+            -10
+          ],
+          "localScale": [
+            0.97019,
+            0.97019,
+            0.97019
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.02,
+            0.02,
+            -0.06
+          ],
+          "localRotQuatXYZW": [
+            -0.385207,
+            -0.008051,
+            -0.192943,
+            0.902399
+          ],
+          "localRotEulerXYZ": [
+            -0.83776,
+            0.34907,
+            -0.17453
+          ],
+          "localScale": [
+            0.97019,
+            0.97019,
+            0.97019
+          ]
+        }
+      },
+      "gauntlet_l": {
+        "bone": "mixamorig:LeftHand",
+        "mesh": "mesh_gauntlet_l",
+        "worldExtentMeters": 0.4506,
+        "headClearanceMeters": 0.5141,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 690,
+        "blockCollisions": 496,
+        "swingPeakCollisions": 700,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.8871,
+            0.8871,
+            0.8871
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.8871,
+            0.8871,
+            0.8871
+          ]
+        }
+      },
+      "gauntlet_r": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_gauntlet_r",
+        "worldExtentMeters": 0.4428,
+        "headClearanceMeters": 0.2442,
+        "axisAlignmentDot": 1.0,
+        "dotOutward": null,
+        "idleCollisions": 579,
+        "blockCollisions": 704,
+        "swingPeakCollisions": 721,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "localRotEulerDeg": [
+            -90,
+            0,
+            0
+          ],
+          "localScale": [
+            0.8871,
+            0.8871,
+            0.8871
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.0,
+            0.0,
+            -0.05
+          ],
+          "localRotQuatXYZW": [
+            -0.707107,
+            -0.0,
+            -0.0,
+            0.707107
+          ],
+          "localRotEulerXYZ": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "localScale": [
+            0.8871,
+            0.8871,
+            0.8871
+          ]
+        }
+      },
+      "battle_axe": {
+        "bone": "mixamorig:RightHand",
+        "mesh": "mesh_battle_axe",
+        "worldExtentMeters": 0.9881,
+        "headClearanceMeters": 1.3159,
+        "dotOutward": null,
+        "idleCollisions": 41,
+        "blockCollisions": 127,
+        "swingPeakCollisions": 170,
+        "blenderBoneLocal": {
+          "localPos": [
+            0.03,
+            0.08,
+            0.02
+          ],
+          "localRotEulerDeg": [
+            -62,
+            30,
+            -20
+          ],
+          "localScale": [
+            0.875,
+            0.875,
+            0.875
+          ]
+        },
+        "gltfThreeBoneLocal": {
+          "localPos": [
+            0.03,
+            0.02,
+            -0.08
+          ],
+          "localRotQuatXYZW": [
+            -0.451407,
+            -0.012497,
+            -0.304869,
+            0.838529
+          ],
+          "localRotEulerXYZ": [
+            -1.0821,
+            0.5236,
+            -0.34907
+          ],
+          "localScale": [
+            0.875,
+            0.875,
+            0.875
+          ]
+        }
+      }
+    }
+  }
+}
