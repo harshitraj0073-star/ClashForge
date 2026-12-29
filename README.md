@@ -49,9 +49,13 @@
 
 ## 🖼️ Asset Previews
 
-| Sword & Shield | Armored Boxing Gauntlets | Weapon Scale Comparison |
+| Duelist (Maria) | Vanguard (Paladin) | Juggernaut (Castle Guard) |
 | :---: | :---: | :---: |
-| ![P1 Royal Cobalt](blender/renders/fighter_p1_cobalt_weapons.png) | ![P1 Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) | ![Weapon Scale Comparison](blender/renders/weapons_scale_compare.png) |
+| ![Duelist Maria](blender/renders/class_duelist_maria.png) | ![Vanguard Paladin](blender/renders/fighter_p1_cobalt_weapons.png) | ![Juggernaut Guard](blender/renders/class_juggernaut_guard.png) |
+
+| Great Sword | Armored Boxing Gauntlets | Paladin + Great Sword |
+| :---: | :---: | :---: |
+| ![Great Sword Hero](blender/renders/weapons_great_sword_hero.png) | ![Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) | ![Paladin Great Sword](blender/renders/fighter_p2_amber_greatsword.png) |
 
 ## 🏗️ Architecture
 
