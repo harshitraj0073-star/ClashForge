@@ -1,6 +1,6 @@
 import type { CharacterClassId } from "../classes/definitions.js";
 
-export type WeaponId = "sword_shield" | "great_sword" | "iron_gauntlets";
+export type WeaponId = "sword_shield" | "great_sword" | "iron_gauntlets" | "battle_axe";
 
 export type AttackKind = "light" | "heavy";
 
@@ -101,6 +101,10 @@ export interface FighterState {
   lastProcessedInputSeq: number;
   /** Rounds won in the current Best-of-3 match. */
   roundsWon: number;
+  /** Deterministic 100ms input buffer for responsive combat chains. */
+  bufferedAction?: "light" | "heavy" | "dodge" | "block" | null;
+  /** Remaining lifetime (ms) of the buffered action. */
+  bufferedActionTimerMs?: number;
 }
 
 export type CombatEventType =

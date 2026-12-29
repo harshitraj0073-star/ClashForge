@@ -28,13 +28,14 @@ export interface FighterMeshProps {
 }
 
 const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
-  duelist: "/models/fighter_duelist.glb?v=sockets1",
-  vanguard: "/models/fighter.glb?v=sockets1",
-  juggernaut: "/models/fighter_juggernaut.glb?v=sockets1",
+  duelist: "/models/fighter_duelist.glb?v=pbr4",
+  vanguard: "/models/fighter.glb?v=pbr1",
+  juggernaut: "/models/fighter_juggernaut.glb?v=pbr5",
 };
-const SWORD_SHIELD_URL = "/models/sword_shield.glb";
-const GREAT_SWORD_URL = "/models/great_sword.glb";
-const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb";
+const SWORD_SHIELD_URL = "/models/sword_shield.glb?v=pbr3";
+const GREAT_SWORD_URL = "/models/great_sword.glb?v=pbr3";
+const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb?v=pbr2";
+const BATTLE_AXE_URL = "/models/battle_axe.glb?v=pbr1";
 
 const TEAM_COLORS = {
   0: { primary: "#0284c7", ring: "#0284c7" }, // Royal Cobalt
@@ -55,7 +56,7 @@ type BaseClipName =
   | "death"
   | "victory";
 
-type ClipName = BaseClipName | `hm_${BaseClipName}` | `bx_${BaseClipName}` | "bx_walk_back";
+type ClipName = BaseClipName | `hm_${BaseClipName}` | `bx_${BaseClipName}` | `ax_${BaseClipName}` | "bx_walk_back";
 
 const ONCE_CLIPS = new Set<ClipName>([
   "death",
@@ -73,6 +74,11 @@ const ONCE_CLIPS = new Set<ClipName>([
   "bx_impact",
   "bx_slash_light",
   "bx_slash_heavy",
+  "ax_death",
+  "ax_parry",
+  "ax_impact",
+  "ax_slash_light",
+  "ax_slash_heavy",
 ]);
 
 interface ErrorBoundaryProps {
@@ -137,6 +143,7 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
   const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
   const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
   const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
+  const battleAxeGltf = useGLTF(BATTLE_AXE_URL);
 
   const resolvedColor = teamColor ?? TEAM_COLORS[slot].primary;
   const colors = { primary: resolvedColor, ring: resolvedColor };
@@ -149,6 +156,7 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
       swordShieldScene: swordShieldGltf.scene,
       greatSwordScene: greatSwordGltf.scene,
       gauntletsScene: gauntletsGltf.scene,
+      battleAxeScene: battleAxeGltf.scene,
       classId: resolvedClass,
       teamColor: colors.primary,
     });
@@ -158,6 +166,7 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
     swordShieldGltf.scene,
     greatSwordGltf.scene,
     gauntletsGltf.scene,
+    battleAxeGltf.scene,
     resolvedClass,
     colors.primary,
   ]);
@@ -184,9 +193,11 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
     const initialClip: ClipName =
       initialWeapon === "great_sword"
         ? "hm_idle"
-        : initialWeapon === "iron_gauntlets"
-          ? "bx_idle"
-          : "idle";
+        : initialWeapon === "battle_axe"
+          ? "ax_idle"
+          : initialWeapon === "iron_gauntlets"
+            ? "bx_idle"
+            : "idle";
     const idleAction = actions[initialClip];
     if (idleAction) {
       idleAction.reset().play();
@@ -217,7 +228,9 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
 
     const isGreatSword = f.weapon === "great_sword";
     const isGauntlets = f.weapon === "iron_gauntlets";
+    const isBattleAxe = f.weapon === "battle_axe";
     rig.weapons.setActiveWeapon(f.weapon);
+    rig.weapons.setAttackTelegraph(f.action === "ATTACK_STARTUP" ? f.activeAttack : null);
 
     // Choose target mocap clip & playback timeScale from FighterActionState
     let baseClip: BaseClipName = "idle";
@@ -263,9 +276,11 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
         const totalSec = (spec.startupMs + spec.activeMs + spec.recoveryMs) / 1000;
         const resolvedClip: ClipName = isGreatSword
           ? `hm_${baseClip}`
-          : isGauntlets
-            ? `bx_${baseClip}`
-            : baseClip;
+          : isBattleAxe
+            ? `ax_${baseClip}`
+            : isGauntlets
+              ? `bx_${baseClip}`
+              : baseClip;
         const clipDur = actionsRef.current[resolvedClip]?.getClip().duration ?? 1.2;
         if (isGauntlets) {
           timeScale = Math.max(1.2, Math.min(4.2, (clipDur / Math.max(0.22, totalSec)) * 0.85));
@@ -311,11 +326,23 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
 
     const targetClip: ClipName =
       customClipOverride ??
-      (isGreatSword ? `hm_${baseClip}` : isGauntlets ? `bx_${baseClip}` : baseClip);
+      (isGreatSword
+        ? `hm_${baseClip}`
+        : isBattleAxe
+          ? `ax_${baseClip}`
+          : isGauntlets
+            ? `bx_${baseClip}`
+            : baseClip);
     prevStateRef.current = f.action;
 
     // STRICT ZERO-MIXING RULE: only ever fall back to THIS weapon's own pack idle.
-    const ownIdle: ClipName = isGreatSword ? "hm_idle" : isGauntlets ? "bx_idle" : "idle";
+    const ownIdle: ClipName = isGreatSword
+      ? "hm_idle"
+      : isBattleAxe
+        ? "ax_idle"
+        : isGauntlets
+          ? "bx_idle"
+          : "idle";
     const actions = actionsRef.current;
     const nextAction = actions[targetClip] ?? actions[ownIdle];
     if (nextAction) {
@@ -398,3 +425,4 @@ useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
 useGLTF.preload(SWORD_SHIELD_URL);
 useGLTF.preload(GREAT_SWORD_URL);
 useGLTF.preload(IRON_GAUNTLETS_URL);
+useGLTF.preload(BATTLE_AXE_URL);

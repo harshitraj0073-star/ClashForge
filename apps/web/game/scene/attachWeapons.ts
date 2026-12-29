@@ -20,8 +20,8 @@ export function findMixamoBone(root: Object3D, suffix: string): Bone | undefined
 
 /**
  * Shared character material calibration for LobbyHeroScene & FighterMesh.
- * Detaches Paladin_MAT's dark packed metallicRoughnessMap so Vanguard renders
- * bright sunlit silver steel matching Duelist and Juggernaut.
+ * Preserves packed PBR metallicRoughnessTexture (ORM) maps from Phase 1/2 upgrades
+ * while keeping subtle golden-hour shadow fill without blowing out light armor.
  */
 export function prepareCharacterMaterials(root: Object3D): void {
   root.traverse((obj) => {
@@ -35,21 +35,17 @@ export function prepareCharacterMaterials(root: Object3D): void {
       const copy = m.clone() as MeshStandardMaterial;
       copy.toneMapped = true;
       if (copy.roughnessMap || copy.metalnessMap) {
-        copy.roughnessMap = null;
-        copy.metalnessMap = null;
-        copy.metalness = 0.28;
-        copy.roughness = 0.42;
-        copy.envMapIntensity = 2.4;
+        copy.envMapIntensity = 1.25;
       } else {
-        copy.metalness = Math.min(copy.metalness ?? 0.32, 0.32);
-        copy.roughness = Math.max(copy.roughness ?? 0.52, 0.48);
-        copy.envMapIntensity = 1.6;
+        copy.metalness = Math.min(copy.metalness ?? 0.32, 0.38);
+        copy.roughness = Math.max(copy.roughness ?? 0.48, 0.42);
+        copy.envMapIntensity = 1.15;
       }
       copy.color.set("#ffffff");
       if (copy.map) {
         copy.emissiveMap = copy.map;
         copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = copy.name.toLowerCase().includes("paladin") ? 0.38 : 0.14;
+        copy.emissiveIntensity = 0.04;
       }
       return copy;
     });
@@ -72,11 +68,11 @@ export function prepareWeaponMaterials(root: Object3D, teamHex: string): void {
       const copy = m.clone() as MeshStandardMaterial;
       copy.toneMapped = true;
       copy.side = THREE.DoubleSide;
-      copy.envMapIntensity = 1.85;
+      copy.envMapIntensity = 1.35;
       if (copy.map) {
         copy.emissiveMap = copy.map;
         copy.emissive.set("#ffffff");
-        copy.emissiveIntensity = 0.16;
+        copy.emissiveIntensity = 0.05;
       }
       if (copy.name === "team_accent" || copy.name.startsWith("team_accent")) {
         copy.color.copy(teamCol);
@@ -109,10 +105,12 @@ export interface AttachedWeaponRig {
   swordObj: Object3D;
   shieldObj: Object3D | null;
   greatSwordObj: Object3D;
+  battleAxeObj: Object3D | null;
   gauntletRObj: Object3D | null;
   gauntletLObj: Object3D | null;
   setActiveWeapon: (weapon: WeaponId) => void;
   setTeamColor: (hex: string) => void;
+  setAttackTelegraph: (kind: "light" | "heavy" | null) => void;
   detach: () => void;
 }
 
@@ -126,10 +124,11 @@ export function attachWeaponsToRig(params: {
   swordShieldScene: Object3D;
   greatSwordScene: Object3D;
   gauntletsScene: Object3D;
+  battleAxeScene?: Object3D;
   classId: CharacterClassId;
   teamColor: string;
 }): AttachedWeaponRig {
-  const { knightRoot, swordShieldScene, greatSwordScene, gauntletsScene, teamColor } = params;
+  const { knightRoot, swordShieldScene, greatSwordScene, gauntletsScene, battleAxeScene, teamColor } = params;
   const mounted: Object3D[] = [];
 
   const mount = (source: Object3D, meshName: string, socketName: string): Object3D => {
@@ -153,13 +152,41 @@ export function attachWeaponsToRig(params: {
   // "mesh_gauntlet_l" has its thumb on +X, which is a right hand on this rig.
   const gauntletRObj = mount(gauntletsScene, "mesh_gauntlet_l", "socket_gauntlet_r");
   const gauntletLObj = mount(gauntletsScene, "mesh_gauntlet_r", "socket_gauntlet_l");
+  const battleAxeObj = battleAxeScene
+    ? mount(battleAxeScene, "mesh_battle_axe", "socket_battleaxe_r")
+    : null;
 
   const setActiveWeapon = (weapon: WeaponId): void => {
     const great = weapon === "great_sword";
     const fists = weapon === "iron_gauntlets";
-    swordObj.visible = shieldObj.visible = !great && !fists;
+    const axe = weapon === "battle_axe";
+    swordObj.visible = shieldObj.visible = !great && !fists && !axe;
     greatSwordObj.visible = great;
+    if (battleAxeObj) battleAxeObj.visible = axe;
     gauntletRObj.visible = gauntletLObj.visible = fists;
+  };
+
+  let lastTelegraph: "light" | "heavy" | null = null;
+  const setAttackTelegraph = (kind: "light" | "heavy" | null): void => {
+    if (kind === lastTelegraph) return;
+    lastTelegraph = kind;
+    const intensity = kind === "heavy" ? 0.55 : kind === "light" ? 0.22 : 0.05;
+    const tint = kind === "heavy" ? 0xffb347 : kind === "light" ? 0xfff3d6 : 0xffffff;
+    for (const root of mounted) {
+      root.traverse((obj) => {
+        if (!(obj as Mesh).isMesh) return;
+        const mats = Array.isArray((obj as Mesh).material)
+          ? ((obj as Mesh).material as MeshStandardMaterial[])
+          : [(obj as Mesh).material as MeshStandardMaterial];
+        for (const m of mats) {
+          if (!m || m.name === "team_accent" || m.name.startsWith("team_accent")) continue;
+          if (m.emissive) {
+            m.emissive.setHex(tint);
+            m.emissiveIntensity = intensity;
+          }
+        }
+      });
+    }
   };
 
   const setTeamColor = (hex: string): void => mounted.forEach((o) => tintTeamAccent(o, hex));
@@ -169,10 +196,12 @@ export function attachWeaponsToRig(params: {
     swordObj,
     shieldObj,
     greatSwordObj,
+    battleAxeObj,
     gauntletRObj,
     gauntletLObj,
     setActiveWeapon,
     setTeamColor,
+    setAttackTelegraph,
     detach,
   };
 }

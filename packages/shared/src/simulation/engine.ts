@@ -447,15 +447,56 @@ function updateFighterState(
       break;
   }
 
-  // Handle player intent when free to act
-  if (canStartAction(f)) {
+  // Tick 100ms deterministic input buffer
+  if (f.action === "KO" || f.action === "VICTORY") {
+    f.bufferedAction = null;
+    f.bufferedActionTimerMs = 0;
+  } else if ((f.bufferedActionTimerMs ?? 0) > 0) {
+    f.bufferedActionTimerMs = Math.max(0, (f.bufferedActionTimerMs ?? 0) - dtMs);
+    if (f.bufferedActionTimerMs <= 0) {
+      f.bufferedAction = null;
+    }
+  }
+
+  // Capture pressed inputs while locked in recovery/startup/stun into the 100ms buffer
+  if (!canStartAction(f) && f.action !== "KO" && f.action !== "VICTORY") {
     if (input.dodge) {
-      startDodge(state, events, f, input, opponent);
+      f.bufferedAction = "dodge";
+      f.bufferedActionTimerMs = 100;
     } else if (input.attackHeavy) {
-      startAttack(state, events, f, opponent, "heavy");
+      f.bufferedAction = "heavy";
+      f.bufferedActionTimerMs = 100;
     } else if (input.attackLight) {
+      f.bufferedAction = "light";
+      f.bufferedActionTimerMs = 100;
+    } else if (blockRisingEdge) {
+      f.bufferedAction = "block";
+      f.bufferedActionTimerMs = 100;
+    }
+  }
+
+  // Handle player intent when free to act (consuming buffered action if present)
+  if (canStartAction(f)) {
+    const wantDodge = input.dodge || f.bufferedAction === "dodge";
+    const wantHeavy = input.attackHeavy || f.bufferedAction === "heavy";
+    const wantLight = input.attackLight || f.bufferedAction === "light";
+    const wantParry = blockRisingEdge || f.bufferedAction === "block";
+
+    if (wantDodge) {
+      f.bufferedAction = null;
+      f.bufferedActionTimerMs = 0;
+      startDodge(state, events, f, input, opponent);
+    } else if (wantHeavy) {
+      f.bufferedAction = null;
+      f.bufferedActionTimerMs = 0;
+      startAttack(state, events, f, opponent, "heavy");
+    } else if (wantLight) {
+      f.bufferedAction = null;
+      f.bufferedActionTimerMs = 0;
       startAttack(state, events, f, opponent, "light");
-    } else if (blockRisingEdge && f.parryCooldownMs <= 0 && f.stamina >= PARRY_STAMINA_COST) {
+    } else if (wantParry && f.parryCooldownMs <= 0 && f.stamina >= PARRY_STAMINA_COST) {
+      f.bufferedAction = null;
+      f.bufferedActionTimerMs = 0;
       spendStamina(f, PARRY_STAMINA_COST);
       f.action = "PARRY_WINDOW";
       f.actionTimerMs = 0;

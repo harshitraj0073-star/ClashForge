@@ -134,7 +134,9 @@ function sanitizeSettings(raw: unknown): ClashforgeSettings {
   const defaultWeapon: WeaponId =
     l.defaultWeapon === "war_hammer" || l.defaultWeapon === "great_sword"
       ? "great_sword"
-      : l.defaultWeapon === "sword_shield" || l.defaultWeapon === "iron_gauntlets"
+      : l.defaultWeapon === "sword_shield" ||
+          l.defaultWeapon === "iron_gauntlets" ||
+          l.defaultWeapon === "battle_axe"
         ? l.defaultWeapon
         : DEFAULT_SETTINGS.locker.defaultWeapon;
   const defaultClass: CharacterClassId =

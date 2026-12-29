@@ -279,4 +279,20 @@ describe("Clashforge shared combat engine", () => {
     expect(juggernautGS.label).toBe("Colossal Synergy");
     expect(duelistGauntlets.label).toBe("Agile Synergy");
   });
+
+  it("executes a buffered light attack on the first valid tick after recovery ends", () => {
+    let s = advanceActive(createMatchState("p1", "battle_axe", "p2", "sword_shield"));
+    // Put p1 near the end of ATTACK_RECOVERY (50ms remaining)
+    s.fighters[0].action = "ATTACK_RECOVERY";
+    s.fighters[0].actionDurationMs = 200;
+    s.fighters[0].actionTimerMs = 150;
+    // Press light attack 50ms before recovery finishes
+    s = stepMatch(s, { p1: { ...createNeutralInput(1), attackLight: true } }, FIXED_DT_MS).nextState;
+    expect(s.fighters[0].bufferedAction).toBe("light");
+    // Release button on next tick — recovery finishes and buffered light attack fires!
+    s = stepMatch(s, { p1: createNeutralInput(2) }, FIXED_DT_MS).nextState;
+    expect(s.fighters[0].action).toBe("ATTACK_STARTUP");
+    expect(s.fighters[0].activeAttack).toBe("light");
+    expect(s.fighters[0].bufferedAction).toBeNull();
+  });
 });

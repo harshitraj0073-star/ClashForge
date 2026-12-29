@@ -1119,6 +1119,7 @@ function ArenaContent() {
                       { id: "sword_shield", label: "Sword" },
                       { id: "great_sword", label: "Great Sword" },
                       { id: "iron_gauntlets", label: "Gauntlets" },
+                      { id: "battle_axe", label: "Battle Axe" },
                     ] as const
                   ).map((opt) => (
                     <button

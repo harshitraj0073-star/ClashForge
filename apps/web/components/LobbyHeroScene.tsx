@@ -10,13 +10,14 @@ import type { CharacterClassId, WeaponId } from "@clashforge/shared";
 import { attachWeaponsToRig, prepareCharacterMaterials } from "@/game/scene/attachWeapons";
 
 const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
-  duelist: "/models/fighter_duelist.glb?v=sockets1",
-  vanguard: "/models/fighter.glb?v=sockets1",
-  juggernaut: "/models/fighter_juggernaut.glb?v=sockets1",
+  duelist: "/models/fighter_duelist.glb?v=pbr4",
+  vanguard: "/models/fighter.glb?v=pbr1",
+  juggernaut: "/models/fighter_juggernaut.glb?v=pbr5",
 };
-const SWORD_SHIELD_URL = "/models/sword_shield.glb";
-const GREAT_SWORD_URL = "/models/great_sword.glb";
-const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb";
+const SWORD_SHIELD_URL = "/models/sword_shield.glb?v=pbr3";
+const GREAT_SWORD_URL = "/models/great_sword.glb?v=pbr3";
+const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb?v=pbr2";
+const BATTLE_AXE_URL = "/models/battle_axe.glb?v=pbr1";
 
 interface LobbyHeroSceneProps {
   weapon: WeaponId;
@@ -65,13 +66,15 @@ function LobbyKnight({
     idle?: THREE.AnimationAction;
     hm_idle?: THREE.AnimationAction;
     bx_idle?: THREE.AnimationAction;
+    ax_idle?: THREE.AnimationAction;
   }>({});
-  const activeClipRef = useRef<"idle" | "hm_idle" | "bx_idle" | null>(null);
+  const activeClipRef = useRef<"idle" | "hm_idle" | "bx_idle" | "ax_idle" | null>(null);
 
   const fighterGltf = useGLTF(CLASS_MODEL_URLS[classId]);
   const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
   const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
   const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
+  const battleAxeGltf = useGLTF(BATTLE_AXE_URL);
 
   const rig = useMemo(() => {
     const knightRoot = cloneSkeleton(fighterGltf.scene);
@@ -81,11 +84,12 @@ function LobbyKnight({
       swordShieldScene: swordShieldGltf.scene,
       greatSwordScene: greatSwordGltf.scene,
       gauntletsScene: gauntletsGltf.scene,
+      battleAxeScene: battleAxeGltf.scene,
       classId,
       teamColor: "#0284c7",
     });
     return { knightRoot, weapons };
-  }, [fighterGltf.scene, swordShieldGltf.scene, greatSwordGltf.scene, gauntletsGltf.scene, classId]);
+  }, [fighterGltf.scene, swordShieldGltf.scene, greatSwordGltf.scene, gauntletsGltf.scene, battleAxeGltf.scene, classId]);
 
   // Live heraldry color update without rebuilding rig
   useEffect(() => {
@@ -104,9 +108,10 @@ function LobbyKnight({
       idle?: THREE.AnimationAction;
       hm_idle?: THREE.AnimationAction;
       bx_idle?: THREE.AnimationAction;
+      ax_idle?: THREE.AnimationAction;
     } = {};
     for (const clip of fighterGltf.animations) {
-      if (clip.name === "idle" || clip.name === "hm_idle" || clip.name === "bx_idle") {
+      if (clip.name === "idle" || clip.name === "hm_idle" || clip.name === "bx_idle" || clip.name === "ax_idle") {
         const act = mixer.clipAction(clip);
         act.setLoop(THREE.LoopRepeat, Infinity);
         actions[clip.name] = act;
@@ -115,16 +120,18 @@ function LobbyKnight({
     mixerRef.current = mixer;
     actionsRef.current = actions;
 
-    const initial: "idle" | "hm_idle" | "bx_idle" =
+    const initial: "idle" | "hm_idle" | "bx_idle" | "ax_idle" =
       weapon === "great_sword"
         ? "hm_idle"
-        : weapon === "iron_gauntlets"
-          ? "bx_idle"
-          : "idle";
-    const startAct = actions[initial] ?? actions.idle;
+        : weapon === "battle_axe"
+          ? "ax_idle"
+          : weapon === "iron_gauntlets" && classId !== "juggernaut"
+            ? "bx_idle"
+            : "idle";
+    const startAct = actions[initial] ?? (weapon === "battle_axe" ? actions.ax_idle : actions.idle);
     if (startAct) {
       startAct.reset().play();
-      activeClipRef.current = actions[initial] ? initial : "idle";
+      activeClipRef.current = actions[initial] ? initial : weapon === "battle_axe" ? "ax_idle" : "idle";
     }
 
     return () => {
@@ -139,14 +146,16 @@ function LobbyKnight({
 
   // Smoothly cross-fade idle clip when weapon changes
   useEffect(() => {
-    const target: "idle" | "hm_idle" | "bx_idle" =
+    const target: "idle" | "hm_idle" | "bx_idle" | "ax_idle" =
       weapon === "great_sword"
         ? "hm_idle"
-        : weapon === "iron_gauntlets"
-          ? "bx_idle"
-          : "idle";
+        : weapon === "battle_axe"
+          ? "ax_idle"
+          : weapon === "iron_gauntlets" && classId !== "juggernaut"
+            ? "bx_idle"
+            : "idle";
     const actions = actionsRef.current;
-    const nextAct = actions[target] ?? actions.idle;
+    const nextAct = actions[target] ?? (weapon === "battle_axe" ? actions.ax_idle : actions.idle);
     if (!nextAct || activeClipRef.current === target) return;
     Object.values(actions).forEach((other) => {
       if (other && other !== nextAct && other.isRunning()) {
@@ -377,3 +386,4 @@ useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
 useGLTF.preload(SWORD_SHIELD_URL);
 useGLTF.preload(GREAT_SWORD_URL);
 useGLTF.preload(IRON_GAUNTLETS_URL);
+useGLTF.preload(BATTLE_AXE_URL);

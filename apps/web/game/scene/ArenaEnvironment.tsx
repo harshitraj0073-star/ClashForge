@@ -14,7 +14,7 @@ export interface ArenaEnvironmentProps {
   shadowQuality?: ShadowQuality;
 }
 
-const ARENA_MODEL_URL = "/models/arena.glb";
+const ARENA_MODEL_URL = "/models/arena.glb?v=pbr3";
 
 // 6 brazier world positions in Three.js (+Y up; Three.js Z = -Blender Y)
 const BRAZIER_ANGLES_DEG = [-26, 26, 74, 106, 154, 206] as const;

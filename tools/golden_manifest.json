@@ -1,0 +1,265 @@
+{
+  "characters": {
+    "fighter_duelist.glb": {
+      "bytes": 18258392,
+      "sha256": "c45ae4e06231b66d2bba4e0c4ed1e2f649917b89e2db599e8a21cc6836ae2c09",
+      "clipCount": 47,
+      "clips": [
+        "ax_block_idle",
+        "ax_death",
+        "ax_idle",
+        "ax_impact",
+        "ax_parry",
+        "ax_run",
+        "ax_slash_heavy",
+        "ax_slash_light",
+        "ax_victory",
+        "ax_walk",
+        "block_idle",
+        "bx_block_idle",
+        "bx_death",
+        "bx_idle",
+        "bx_impact",
+        "bx_parry",
+        "bx_run",
+        "bx_slash_heavy",
+        "bx_slash_light",
+        "bx_strafe_l",
+        "bx_strafe_r",
+        "bx_victory",
+        "bx_walk",
+        "bx_walk_back",
+        "death",
+        "hm_block_idle",
+        "hm_death",
+        "hm_idle",
+        "hm_impact",
+        "hm_parry",
+        "hm_run",
+        "hm_slash_heavy",
+        "hm_slash_light",
+        "hm_strafe_l",
+        "hm_strafe_r",
+        "hm_victory",
+        "hm_walk",
+        "idle",
+        "impact",
+        "parry",
+        "run",
+        "slash_heavy",
+        "slash_light",
+        "strafe_l",
+        "strafe_r",
+        "victory",
+        "walk"
+      ],
+      "jointCount": 65,
+      "requiredSockets": [
+        "socket_sword_r",
+        "socket_shield_l",
+        "socket_greatsword_r",
+        "socket_gauntlet_l",
+        "socket_gauntlet_r",
+        "socket_battleaxe_r"
+      ],
+      "materialNames": [
+        "MariaMat"
+      ]
+    },
+    "fighter.glb": {
+      "bytes": 14341724,
+      "sha256": "9b91225b3f54a1d93b9967f7d2f0a35e51f54172dce1aacfb3a58e4f860c140e",
+      "clipCount": 47,
+      "clips": [
+        "ax_block_idle",
+        "ax_death",
+        "ax_idle",
+        "ax_impact",
+        "ax_parry",
+        "ax_run",
+        "ax_slash_heavy",
+        "ax_slash_light",
+        "ax_victory",
+        "ax_walk",
+        "block_idle",
+        "bx_block_idle",
+        "bx_death",
+        "bx_idle",
+        "bx_impact",
+        "bx_parry",
+        "bx_run",
+        "bx_slash_heavy",
+        "bx_slash_light",
+        "bx_strafe_l",
+        "bx_strafe_r",
+        "bx_victory",
+        "bx_walk",
+        "bx_walk_back",
+        "death",
+        "hm_block_idle",
+        "hm_death",
+        "hm_idle",
+        "hm_impact",
+        "hm_parry",
+        "hm_run",
+        "hm_slash_heavy",
+        "hm_slash_light",
+        "hm_strafe_l",
+        "hm_strafe_r",
+        "hm_victory",
+        "hm_walk",
+        "idle",
+        "impact",
+        "parry",
+        "run",
+        "slash_heavy",
+        "slash_light",
+        "strafe_l",
+        "strafe_r",
+        "victory",
+        "walk"
+      ],
+      "jointCount": 67,
+      "requiredSockets": [
+        "socket_sword_r",
+        "socket_shield_l",
+        "socket_greatsword_r",
+        "socket_gauntlet_l",
+        "socket_gauntlet_r",
+        "socket_battleaxe_r"
+      ],
+      "materialNames": [
+        "Paladin_MAT"
+      ]
+    },
+    "fighter_juggernaut.glb": {
+      "bytes": 7314404,
+      "sha256": "9a62c8f1f9c8e93ce6017c1d157aa6002f66826e0e5ebc25891452e2ed05eee1",
+      "clipCount": 47,
+      "clips": [
+        "ax_block_idle",
+        "ax_death",
+        "ax_idle",
+        "ax_impact",
+        "ax_parry",
+        "ax_run",
+        "ax_slash_heavy",
+        "ax_slash_light",
+        "ax_victory",
+        "ax_walk",
+        "block_idle",
+        "bx_block_idle",
+        "bx_death",
+        "bx_idle",
+        "bx_impact",
+        "bx_parry",
+        "bx_run",
+        "bx_slash_heavy",
+        "bx_slash_light",
+        "bx_strafe_l",
+        "bx_strafe_r",
+        "bx_victory",
+        "bx_walk",
+        "bx_walk_back",
+        "death",
+        "hm_block_idle",
+        "hm_death",
+        "hm_idle",
+        "hm_impact",
+        "hm_parry",
+        "hm_run",
+        "hm_slash_heavy",
+        "hm_slash_light",
+        "hm_strafe_l",
+        "hm_strafe_r",
+        "hm_victory",
+        "hm_walk",
+        "idle",
+        "impact",
+        "parry",
+        "run",
+        "slash_heavy",
+        "slash_light",
+        "strafe_l",
+        "strafe_r",
+        "victory",
+        "walk"
+      ],
+      "jointCount": 43,
+      "requiredSockets": [
+        "socket_sword_r",
+        "socket_shield_l",
+        "socket_greatsword_r",
+        "socket_gauntlet_l",
+        "socket_gauntlet_r",
+        "socket_battleaxe_r"
+      ],
+      "materialNames": [
+        "Guard_02"
+      ]
+    }
+  },
+  "weapons": {
+    "sword_shield.glb": {
+      "bytes": 4418984,
+      "sha256": "fd4f875ce5f22e6a15dea804285f9f49d4ca4275287951577d044ce4fa920c98",
+      "requiredNodes": [
+        "mesh_sword",
+        "mesh_shield"
+      ],
+      "requiresTeamAccent": true,
+      "materialNames": [
+        "mat_aged_bronze",
+        "mat_dark_iron",
+        "mat_forged_steel",
+        "mat_worn_leather",
+        "team_accent"
+      ]
+    },
+    "great_sword.glb": {
+      "bytes": 4462512,
+      "sha256": "2b2ae062cccc053b015c67ab9d39d9f45fb79d837868a8987f96fb76696d791e",
+      "requiredNodes": [
+        "mesh_great_sword"
+      ],
+      "requiresTeamAccent": true,
+      "materialNames": [
+        "mat_aged_bronze",
+        "mat_dark_iron",
+        "mat_forged_steel",
+        "mat_worn_leather",
+        "team_accent"
+      ]
+    },
+    "iron_gauntlets.glb": {
+      "bytes": 4743528,
+      "sha256": "052a05a4f4c432dc13daf592eb7a395fc9b32edf61b350506e81ab6bf7420547",
+      "requiredNodes": [
+        "mesh_gauntlet_l",
+        "mesh_gauntlet_r"
+      ],
+      "requiresTeamAccent": true,
+      "materialNames": [
+        "mat_aged_bronze",
+        "mat_dark_iron",
+        "mat_forged_steel",
+        "mat_worn_leather",
+        "team_accent"
+      ]
+    },
+    "battle_axe.glb": {
+      "bytes": 31992,
+      "sha256": "2823b5bd2fcae18b23776b19d5877268bc3da2562df0e30adcf0d74ee11a9af0",
+      "requiredNodes": [
+        "mesh_battle_axe"
+      ],
+      "requiresTeamAccent": true,
+      "materialNames": [
+        "aged_brass",
+        "forged_steel",
+        "oak_shaft",
+        "team_accent"
+      ]
+    }
+  }
+}

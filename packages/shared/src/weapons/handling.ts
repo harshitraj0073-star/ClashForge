@@ -38,11 +38,20 @@ const HANDLING_MATRIX: Record<CharacterClassId, Record<WeaponId, EffectiveWeapon
       knockbackMult: 1.1,
       label: "Heavy Load",
     },
+    battle_axe: {
+      startupMult: 1.06,
+      recoveryMult: 1.04,
+      staminaCostMult: 1.06,
+      moveSpeedMult: 0.98,
+      knockbackMult: 1.04,
+      label: "Nimble Cleave",
+    },
   },
   vanguard: {
     iron_gauntlets: BALANCED,
     sword_shield: BALANCED,
     great_sword: BALANCED,
+    battle_axe: BALANCED,
   },
   juggernaut: {
     iron_gauntlets: {
@@ -61,6 +70,14 @@ const HANDLING_MATRIX: Record<CharacterClassId, Record<WeaponId, EffectiveWeapon
       moveSpeedMult: 1.05,
       knockbackMult: 1.12,
       label: "Colossal Synergy",
+    },
+    battle_axe: {
+      startupMult: 0.93,
+      recoveryMult: 0.95,
+      staminaCostMult: 0.94,
+      moveSpeedMult: 1.02,
+      knockbackMult: 1.14,
+      label: "Cleaver Mastery",
     },
   },
 };

@@ -25,7 +25,7 @@ CLASSES = {  # file, palm (x,y,z) m, great-sword blade direction (from hm_* left
 SCALE = {  # visual sizes carried over from the old weapon_mounts_verified.json
     "duelist":    dict(sword=.809, great=.794, shield=.686, gaunt=.726, axe=.716),
     "vanguard":   dict(sword=.899, great=.882, shield=.762, gaunt=.806, axe=.795),
-    "juggernaut": dict(sword=.989, great=.970, shield=.838, gaunt=1.08, axe=.875),
+    "juggernaut": dict(sword=.989, great=.970, shield=.838, gaunt=.86, axe=.875),
 }
 
 def unit(v):
