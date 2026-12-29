@@ -1,28 +1,37 @@
 # ⚔️ ClashForge
 
 > **Zero-login, instant-link 1v1 3D medieval arena duels — straight in your browser.**  
-> Forge a room code, customize your knight's weapon & heraldry in the sunlit 3D lobby, and settle it with steel, iron, or armored fists in a golden-hour sandstone colosseum.
+> Pick your class, customize your weapon & heraldry in the sunlit 360° 3D lobby, and settle it with steel, axe, greatsword, or armored fists in a golden-hour sandstone colosseum.
 
 ![ClashForge Sunlit Sandstone Arena](blender/renders/arena_hero_3quarter.png)
 
 ## ✨ Highlights
 
-- **Sunlit Live 3D Lobby & Heraldry Locker** — Inspect your animated Mixamo Paladin knight on a sunlit sandstone pedestal, live-swap weapons and **5 Heraldry Palettes** (`Royal Cobalt`, `Burnt Amber`, `Crimson Guard`, `Gilded Paladin`, `Emerald Knight`), and jump straight into Practice vs. Bot or a Private Duel with zero login.
-- **3 Distinct Weapon Archetypes (37 Baked Mixamo Mocap Clips)** — **Sword & Shield**, **War Hammer** (two-handed Great Sword mocap), and **Iron Gauntlets** (oversized medieval armored boxing gauntlets with full boxing mocap), all driven by `THREE.AnimationMixer` with zero T-poses and hit-stop freeze frames.
-- **Authoritative 30 Hz WebSocket Netcode** — Raw `ws` server simulation with deterministic combat rules, one-shot input latching, wall-clock catch-up, client-side prediction, and bounded auto-reconnect.
-- **Elden Ring-Style Over-the-Shoulder Camera** — Smooth lock-on third-person duel camera with instant `C` toggle to **Classic 3/4 Arena**.
-- **High-Quality Sunlit Sandstone Colosseum** — Hand-built Blender 5.3.1 arena (`1024x1024` PBR maps, fluted limestone columns, stepped outer parapets, crimson swallowtail banners with gold trim, wrought-iron braziers with drifting embers) rendered with ACES Filmic tone mapping and `2048x2048` dynamic shadows at steady 60 FPS.
-- **Live Settings Drawer & Quick Emotes** — Remappable keybinds, resolution scale (`75%–100%`), shadow quality (`Off / 1024 / 2048`), live camera FOV (`42°–62°`), separate `Master / SFX / UI` audio sliders, and `Z`-key preset Quick Emotes (`1–4`) — all persisted in `localStorage`.
+- **3 Playable Character Classes + Active `[E]` Skills** — Choose **Duelist** (Maria · `160 HP` · *Phantom Step*), **Vanguard** (Paladin · `220 HP` · *Iron Counter*), or **Juggernaut** (Castle Guard · `300 HP` · *Unstoppable*) independently of weapon choice (`3 classes × 4 weapons = 12 loadouts`).
+- **4 Distinct Weapon Archetypes (47 Baked Mixamo Mocap Clips per Fighter)** — **Sword & Shield**, **Great Sword**, **Iron Gauntlets**, and **Battle Axe** — each strictly isolated to its own Mixamo animation pack (zero cross-pack mixing) and mounted via baked glTF bone sockets (`tools/bake_sockets.py`).
+- **Sunlit Live 360° 3D Lobby & Heraldry Locker** — Drag 360° and scroll-zoom around your animated fighter on a sunlit sandstone pedestal, live-swap classes, weapons, and **5 Heraldry Palettes** (`Royal Cobalt`, `Burnt Amber`, `Crimson Guard`, `Gilded Paladin`, `Emerald Knight`), and jump straight into Practice vs. Bot or a Private Duel with zero login.
+- **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `ATTACK_STARTUP` weapon telegraph glow, `200 ms` parry window, class × weapon weight/handling physics, one-shot input latching, client-side prediction, and bounded auto-reconnect.
+- **Upgraded PBR & Baked AO Sunlit Colosseum** — Hand-built Blender 5.3.1 sandstone arena (`6/7` architectural materials with baked `occlusionTexture`, fluted limestone columns, crimson swallowtail banners, wrought-iron braziers with drifting embers) rendered with ACES Filmic tone mapping and dynamic shadows at steady 60 FPS.
+- **Elden Ring-Style Over-the-Shoulder Camera & Live Settings** — Smooth lock-on third-person duel camera with instant `C` toggle to **Classic 3/4 Arena**, remappable keybinds, resolution/shadow/FOV/audio sliders, and `Z`-key Quick Emotes persisted in `localStorage`.
+
+## 🛡️ Character Classes
+
+| Class | Character | HP / Stamina | Mobility | `[E]` Active Skill |
+| :--- | :--- | :---: | :---: | :--- |
+| **Duelist** *(Light)* | Maria | `160` / `135` | `1.16×` speed | **Phantom Step** (`7s` CD) — High-speed blink dash with `320 ms` i-frames |
+| **Vanguard** *(Medium)* | Paladin | `220` / `110` | `1.00×` speed | **Iron Counter** (`8s` CD) — `650 ms` fortified stance; negates next hit, `+25` stamina & `900 ms` stagger |
+| **Juggernaut** *(Heavy)* | Castle Guard | `300` / `95` | `0.86×` speed | **Unstoppable** (`10s` CD) — `1.6s` immunity to light hit-stun & `+15%` knockback |
 
 ## 🗡️ Weapons
 
 | Archetype | Style | Signature |
 | :--- | :--- | :--- |
-| **Sword & Shield** *(Balanced)* | Classic duelist | Fast slashes, forearm-strapped kite-shield guard (`85%` block), tight `200 ms` parry window |
-| **War Hammer** *(Heavy Breaker)* | Two-handed powerhouse | Extended reach, crushing guard-break pressure, two-handed Great Sword mocap moveset |
-| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach, fastest jab (`90 ms`) & uppercut tempo, lowest stamina cost, oversized armored boxing gauntlets |
+| **Sword & Shield** *(Balanced)* | Classic duelist | Fast slashes (`130 ms`), forearm-strapped kite-shield guard (`85%` block), tight `200 ms` parry window |
+| **Great Sword** *(Colossal Cleave)* | Two-handed powerhouse | Extended reach (`2.20 / 2.45 m`), brutal cleave damage, crushing guard-break pressure |
+| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach (`1.35 / 1.50 m`), blistering jab (`90 ms`) & uppercut tempo, lowest stamina cost |
+| **Battle Axe** *(Shield-Breaker)* | Aggressive momentum | Strong chopping cleave (`18 / 31` dmg), heavy guard pressure, dedicated `ax_*` moveset |
 
-*Swap weapons between rounds in Practice & Online duels, and pick the AI bot's weapon (`Match Mine · Sword · Hammer · Gauntlets`).*
+*Swap weapons between rounds in Practice & Online duels, and pick the AI bot's weapon (`Match Mine · Sword · Great Sword · Gauntlets · Battle Axe`).*
 
 ## 🎮 Controls (MacBook-First, Remappable)
 
@@ -33,28 +42,26 @@
 | `K` | Heavy Attack *(Uppercut / Cleave)* |
 | `Space` | Block / Parry (`200 ms` timing window) |
 | `Shift` | Dodge *(i-frames + directional backstep)* |
+| `E` | Class Active Skill *(Phantom Step / Iron Counter / Unstoppable)* |
 | `C` | Toggle Camera (`Third-Person` ↔ `3/4 Arena`) |
 | `Z` | Quick Emotes (`1` Good Fight! · `2` Nice Parry! · `3` Rematch? · `4` Swap Weapons!) |
 | `Esc` | Open / Close Settings Drawer |
 
 ## 🖼️ Asset Previews
 
-| Sword & Shield | War Hammer | Iron Gauntlets |
+| Sword & Shield | Armored Boxing Gauntlets | Weapon Scale Comparison |
 | :---: | :---: | :---: |
-| ![P1 Royal Cobalt](blender/renders/fighter_p1_cobalt_weapons.png) | ![P2 Burnt Amber](blender/renders/fighter_p2_amber_hammer.png) | ![P1 Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) |
-
-| Weapon Scale Comparison | Armored Boxing Gauntlets |
-| :---: | :---: |
-| ![Weapon Scale Comparison](blender/renders/weapons_scale_compare.png) | ![Iron Gauntlets Hero](blender/renders/weapons_iron_gauntlets_hero.png) |
+| ![P1 Royal Cobalt](blender/renders/fighter_p1_cobalt_weapons.png) | ![P1 Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) | ![Weapon Scale Comparison](blender/renders/weapons_scale_compare.png) |
 
 ## 🏗️ Architecture
 
 ```text
 clashforge/
-├── packages/shared/   # Single source of truth: 3 weapons, physics, combat rules, Zod schemas, AI bot
-├── apps/server/       # Raw ws 30 Hz authoritative duel server + rate limiter + /health
-├── apps/web/          # Next.js 15 + React 19 + React Three Fiber + sunlit 3D lobby + locker/settings + audio/VFX
-└── blender/           # Blender 5.3.1 arena/weapon/gauntlets/fighter scripts, scenes & 1600x900 proof renders
+├── packages/shared/   # Single source of truth: 3 classes, 4 weapons, handling physics, 100ms buffer, Zod schemas, AI bot
+├── apps/server/       # Raw ws 30 Hz authoritative duel server + rate limiter + reconnect recovery + /health
+├── apps/web/          # Next.js 15 + React 19 + React Three Fiber + 360° sunlit 3D lobby + locker/settings + audio/VFX
+├── tools/             # GLB socket baker (bake_sockets.py), PBR/AO validator (validate_glbs.py), texture optimizer
+└── blender/           # Blender 5.3.1 arena/weapon/fighter scripts, scenes & proof renders
 ```
 
 ## 🚀 Local Setup & Run
@@ -65,7 +72,7 @@ Requires **Node.js 20+** and **pnpm**.
 # Install dependencies
 pnpm install
 
-# Run shared unit + server integration tests
+# Run shared unit (20) + server integration (8) tests
 pnpm test
 
 # Start the authoritative 30 Hz WebSocket server + Next.js client
@@ -77,9 +84,10 @@ Open **http://127.0.0.1:3000/** for the sunlit 3D lobby, or jump straight into P
 Additional workspace commands:
 
 ```bash
-pnpm typecheck   # TypeScript strict check across shared, server, and web
-pnpm lint        # Next.js ESLint check
-pnpm build       # Production build for all packages
+pnpm typecheck                     # TypeScript strict check across shared, server, and web
+pnpm lint                          # Next.js ESLint check
+pnpm build                         # Production build for all packages
+python3 tools/validate_glbs.py     # Validate all 7 character/weapon GLBs (47 clips, 6/6 sockets)
 ```
 
 ## 🛠️ Tech Stack
@@ -87,7 +95,7 @@ pnpm build       # Production build for all packages
 - **Monorepo & Language:** `pnpm` workspaces, TypeScript (`strict: true`), Zod
 - **3D & Client:** Next.js 15 (App Router), React 19, Three.js, React Three Fiber v9, Drei v10, Tailwind CSS, Web Audio API
 - **Multiplayer Server:** Node.js, raw `ws` (30 Hz fixed-timestep authoritative loop)
-- **3D Asset Pipeline:** Blender 5.3.1 headless Python scripts → glTF 2.0 (`.glb`) with 37 baked Mixamo mocap clips & `1024–2048px` PBR maps
+- **3D Asset Pipeline:** Blender 5.3.1 headless Python scripts → glTF 2.0 (`.glb`) with 47 baked Mixamo mocap clips, baked bone sockets, packed ORM PBR maps & baked arena AO
 
 ## 🗺️ Roadmap
 
