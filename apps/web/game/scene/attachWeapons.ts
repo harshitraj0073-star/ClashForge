@@ -1,34 +1,6 @@
 import * as THREE from "three";
-import type { Bone, Group, Mesh, MeshStandardMaterial, Object3D } from "three";
+import type { Bone, Mesh, MeshStandardMaterial, Object3D } from "three";
 import type { CharacterClassId, WeaponId } from "@clashforge/shared";
-import verifiedMountsData from "@/game/scene/weapon_mounts_verified.json";
-
-interface GltfBoneLocalTransform {
-  localPos: readonly [number, number, number];
-  localRotQuatXYZW: readonly [number, number, number, number];
-  localRotEulerXYZ: readonly [number, number, number];
-  localScale: readonly [number, number, number];
-}
-
-interface VerifiedMountEntry {
-  bone: string;
-  mesh: string;
-  gltfThreeBoneLocal: GltfBoneLocalTransform;
-}
-
-type VerifiedClassKey = "Duelist" | "Vanguard" | "Juggernaut";
-type VerifiedWeaponKey = "sword" | "shield" | "great_sword" | "gauntlet_l" | "gauntlet_r" | "battle_axe";
-
-const CLASS_KEY_MAP: Record<CharacterClassId, VerifiedClassKey> = {
-  duelist: "Duelist",
-  vanguard: "Vanguard",
-  juggernaut: "Juggernaut",
-};
-
-const VERIFIED_CLASSES = verifiedMountsData.classes as unknown as Record<
-  VerifiedClassKey,
-  Record<VerifiedWeaponKey, VerifiedMountEntry>
->;
 
 /** Matches Mixamo bone names whether GLTFLoader preserved colons or stripped them. */
 export function findMixamoBone(root: Object3D, suffix: string): Bone | undefined {
@@ -145,9 +117,9 @@ export interface AttachedWeaponRig {
 }
 
 /**
- * Attaches Sword, Shield, Great Sword, and Iron Gauntlets directly onto their
- * Mixamo bones using the exact A100-verified transforms from weapon_mounts_verified.json.
- * Zero hand-guessed rotations or hardcoded offsets.
+ * Parents each weapon to a socket node baked into the character GLB by
+ * tools/bake_sockets.py. All position, rotation and scale data lives in the
+ * socket, so there are no offsets or rotation fixes here.
  */
 export function attachWeaponsToRig(params: {
   knightRoot: Object3D;
@@ -157,135 +129,41 @@ export function attachWeaponsToRig(params: {
   classId: CharacterClassId;
   teamColor: string;
 }): AttachedWeaponRig {
-  const { knightRoot, swordShieldScene, greatSwordScene, gauntletsScene, classId, teamColor } = params;
-  knightRoot.updateMatrixWorld(true);
+  const { knightRoot, swordShieldScene, greatSwordScene, gauntletsScene, teamColor } = params;
+  const mounted: Object3D[] = [];
 
-  const classKey = CLASS_KEY_MAP[classId] ?? "Vanguard";
-  const mounts = VERIFIED_CLASSES[classKey];
-
-  const tmpScale = new THREE.Vector3(1, 1, 1);
-  const invBoneScale = (bone: Bone): number => {
-    bone.getWorldScale(tmpScale);
-    const avg = (Math.abs(tmpScale.x) + Math.abs(tmpScale.y) + Math.abs(tmpScale.z)) / 3;
-    return avg > 1e-5 ? 1 / avg : 1;
-  };
-
-  // Clone and prepare weapons
-  const ssClone = swordShieldScene.clone(true);
-  prepareWeaponMaterials(ssClone, teamColor);
-  const swordObj = ssClone.getObjectByName("mesh_sword") ?? ssClone;
-  const shieldObj = ssClone.getObjectByName("mesh_shield") ?? null;
-
-  const gsClone = greatSwordScene.clone(true);
-  prepareWeaponMaterials(gsClone, teamColor);
-  const greatSwordObj = gsClone.getObjectByName("mesh_great_sword") ?? gsClone;
-
-  const gClone = gauntletsScene.clone(true);
-  prepareWeaponMaterials(gClone, teamColor);
-  const gauntletRObj = gClone.getObjectByName("mesh_gauntlet_r") ?? null;
-  const gauntletLObj = gClone.getObjectByName("mesh_gauntlet_l") ?? null;
-
-  [swordObj, shieldObj, greatSwordObj, gauntletRObj, gauntletLObj].forEach((o) => {
-    if (!o) return;
-    o.removeFromParent();
-    o.position.set(0, 0, 0);
-    o.rotation.set(0, 0, 0);
-    o.scale.set(1, 1, 1);
-  });
-
-  const createdMounts: Group[] = [];
-
-  const qGauntletBasis = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(1, 0, 0),
-    Math.PI * 0.5,
-  );
-  const qShieldFlipUpright = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(1, 0, 0),
-    Math.PI,
-  );
-
-  const mountFromVerified = (
-    key: VerifiedWeaponKey,
-    meshObj: Object3D | null,
-    mountName: string,
-  ): void => {
-    if (!meshObj) return;
-    const entry = mounts[key];
-    if (!entry) return;
-    const bone = findMixamoBone(knightRoot, entry.bone);
-    if (!bone) return;
-
-    const inv = invBoneScale(bone);
-    const { localPos, localRotQuatXYZW, localScale } = entry.gltfThreeBoneLocal;
-
-    const mount = new THREE.Group();
-    mount.name = mountName;
-
-    if (key === "gauntlet_l" || key === "gauntlet_r") {
-      // glTF gauntlet +Y already runs wrist -> knuckles; compensate the -90° X Blender Z-up basis
-      // so gloves sit straight along Mixamo Hand +Y with zero sideways wrist twist.
-      mount.position.set(localPos[0] * inv, Math.abs(localPos[2]) * inv, localPos[1] * inv);
-      mount.quaternion
-        .set(localRotQuatXYZW[0], localRotQuatXYZW[1], localRotQuatXYZW[2], localRotQuatXYZW[3])
-        .multiply(qGauntletBasis);
-      const bump = classId === "juggernaut" ? 1.18 : 1.0;
-      mount.scale.set(
-        localScale[0] * inv * bump,
-        localScale[1] * inv * bump,
-        localScale[2] * inv * bump,
-      );
-    } else if (key === "shield") {
-      mount.position.set(localPos[0] * inv, localPos[1] * inv, localPos[2] * inv);
-      // Flip 180° around shield outward X normal so flat wide top sits UP and pointed tip sits DOWN
-      mount.quaternion
-        .set(localRotQuatXYZW[0], localRotQuatXYZW[1], localRotQuatXYZW[2], localRotQuatXYZW[3])
-        .multiply(qShieldFlipUpright);
-      mount.scale.set(localScale[0] * inv, localScale[1] * inv, localScale[2] * inv);
-    } else {
-      mount.position.set(localPos[0] * inv, localPos[1] * inv, localPos[2] * inv);
-      mount.quaternion.set(
-        localRotQuatXYZW[0],
-        localRotQuatXYZW[1],
-        localRotQuatXYZW[2],
-        localRotQuatXYZW[3],
-      );
-      mount.scale.set(localScale[0] * inv, localScale[1] * inv, localScale[2] * inv);
+  const mount = (source: Object3D, meshName: string, socketName: string): Object3D => {
+    const socket = knightRoot.getObjectByName(socketName);
+    const mesh = source.getObjectByName(meshName);
+    // Fail loudly: a silent return is how a missing weapon goes unnoticed.
+    if (!socket || !mesh) {
+      throw new Error(`[attachWeapons] missing ${!socket ? socketName : meshName}; re-run bake_sockets.py`);
     }
-
-    mount.add(meshObj);
-    bone.add(mount);
-    createdMounts.push(mount);
+    const copy = mesh.clone(true); // keeps the mesh's own authored transform
+    prepareWeaponMaterials(copy, teamColor);
+    socket.add(copy);
+    mounted.push(copy);
+    return copy;
   };
 
-  mountFromVerified("sword", swordObj, "cf_mount_sword_r");
-  mountFromVerified("shield", shieldObj, "cf_mount_shield_l");
-  mountFromVerified("great_sword", greatSwordObj, "cf_mount_greatsword_r");
-  mountFromVerified("gauntlet_r", gauntletRObj, "cf_mount_gauntlet_r");
-  mountFromVerified("gauntlet_l", gauntletLObj, "cf_mount_gauntlet_l");
+  const swordObj = mount(swordShieldScene, "mesh_sword", "socket_sword_r");
+  const shieldObj = mount(swordShieldScene, "mesh_shield", "socket_shield_l");
+  const greatSwordObj = mount(greatSwordScene, "mesh_great_sword", "socket_greatsword_r");
+  // The mesh names are chirally swapped in iron_gauntlets.glb:
+  // "mesh_gauntlet_l" has its thumb on +X, which is a right hand on this rig.
+  const gauntletRObj = mount(gauntletsScene, "mesh_gauntlet_l", "socket_gauntlet_r");
+  const gauntletLObj = mount(gauntletsScene, "mesh_gauntlet_r", "socket_gauntlet_l");
 
   const setActiveWeapon = (weapon: WeaponId): void => {
-    const isGreatSword = weapon === "great_sword";
-    const isGauntlets = weapon === "iron_gauntlets";
-    swordObj.visible = !isGreatSword && !isGauntlets;
-    if (shieldObj) shieldObj.visible = !isGreatSword && !isGauntlets;
-    greatSwordObj.visible = isGreatSword;
-    if (gauntletRObj) gauntletRObj.visible = isGauntlets;
-    if (gauntletLObj) gauntletLObj.visible = isGauntlets;
+    const great = weapon === "great_sword";
+    const fists = weapon === "iron_gauntlets";
+    swordObj.visible = shieldObj.visible = !great && !fists;
+    greatSwordObj.visible = great;
+    gauntletRObj.visible = gauntletLObj.visible = fists;
   };
 
-  const setTeamColor = (hex: string): void => {
-    tintTeamAccent(swordObj, hex);
-    tintTeamAccent(shieldObj, hex);
-    tintTeamAccent(greatSwordObj, hex);
-    tintTeamAccent(gauntletRObj, hex);
-    tintTeamAccent(gauntletLObj, hex);
-  };
-
-  const detach = (): void => {
-    for (const m of createdMounts) {
-      m.removeFromParent();
-    }
-  };
+  const setTeamColor = (hex: string): void => mounted.forEach((o) => tintTeamAccent(o, hex));
+  const detach = (): void => mounted.forEach((o) => o.removeFromParent());
 
   return {
     swordObj,

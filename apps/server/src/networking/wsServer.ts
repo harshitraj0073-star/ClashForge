@@ -112,9 +112,13 @@ export async function startClashforgeServer(
       if (!session.roomCode || !session.playerId) return;
       const room = roomManager.getRoom(session.roomCode);
       const pid = session.playerId;
-      if (playerSockets.get(pid)?.ws === ws) {
-        playerSockets.delete(pid);
+      // A newer socket already owns this player: the stale one must not touch the room.
+      const owner = playerSockets.get(pid)?.ws;
+      if (owner && owner !== ws) {
+        session.roomCode = session.playerId = null;
+        return;
       }
+      playerSockets.delete(pid);
       if (room) {
         if (gracefulLeave) {
           room.removePlayer(pid);
@@ -161,7 +165,7 @@ export async function startClashforgeServer(
           if (session.roomCode) {
             detachFromCurrentRoom(true);
           }
-          const created = roomManager.createRoom(session.ip, msg.weapon ?? "sword_shield");
+          const created = roomManager.createRoom(session.ip, msg.weapon ?? "sword_shield", Date.now(), msg.classId);
           if ("error" in created) {
             sendError(ws, "RATE_LIMITED", "Too many rooms created recently");
             return;
@@ -191,6 +195,8 @@ export async function startClashforgeServer(
             msg.roomCode,
             msg.weapon ?? "great_sword",
             msg.reconnectToken,
+            Date.now(),
+            msg.classId,
           );
           if ("error" in joined) {
             sendError(

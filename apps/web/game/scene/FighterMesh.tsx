@@ -28,9 +28,9 @@ export interface FighterMeshProps {
 }
 
 const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
-  duelist: "/models/fighter_duelist.glb?v=a100",
-  vanguard: "/models/fighter.glb?v=a100",
-  juggernaut: "/models/fighter_juggernaut.glb?v=a100",
+  duelist: "/models/fighter_duelist.glb?v=sockets1",
+  vanguard: "/models/fighter.glb?v=sockets1",
+  juggernaut: "/models/fighter_juggernaut.glb?v=sockets1",
 };
 const SWORD_SHIELD_URL = "/models/sword_shield.glb";
 const GREAT_SWORD_URL = "/models/great_sword.glb";

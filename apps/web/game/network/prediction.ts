@@ -11,9 +11,11 @@ import {
   angleBetween,
   clampToArena,
   clampVectorLength,
+  getCharacterClass,
+  getEffectiveWeaponHandling,
   getWeaponDefinition,
 } from "@clashforge/shared";
-import type { FighterActionState, FighterState, PlayerInput, WeaponId } from "@clashforge/shared";
+import type { CharacterClassId, FighterActionState, FighterState, PlayerInput, WeaponId } from "@clashforge/shared";
 
 export const MAX_PENDING_INPUTS = 120;
 export const RECONCILE_SNAP_THRESHOLD_M = 1.2;
@@ -46,6 +48,7 @@ interface InternalPredictedState {
   facing: number;
   action: FighterActionState;
   weapon: WeaponId;
+  classId: CharacterClassId;
   stamina: number;
   dodgeTimerMs: number;
   dodgeCooldownMs: number;
@@ -143,6 +146,7 @@ export class ClientPredictor {
       facing: authoritative.facing,
       action: authoritative.action,
       weapon: authoritative.weapon,
+      classId: authoritative.classId,
       stamina: authoritative.stamina,
       dodgeTimerMs:
         authoritative.action === "DODGE"
@@ -233,7 +237,7 @@ export class ClientPredictor {
       f.vz = dz * DODGE_SPEED;
       f.action = "DODGE";
       f.dodgeTimerMs = DODGE_DURATION_MS;
-      f.dodgeCooldownMs = DODGE_COOLDOWN_MS * weaponDef.dodgeCooldownMultiplier;
+      f.dodgeCooldownMs = DODGE_COOLDOWN_MS * weaponDef.dodgeCooldownMultiplier * getCharacterClass(f.classId).dodgeCooldownMult;
       f.stamina = Math.max(0, f.stamina - DODGE_STAMINA_COST);
     }
 
@@ -250,6 +254,8 @@ export class ClientPredictor {
       const move = clampVectorLength(input.moveX, input.moveZ, 1);
       const speedMult =
         weaponDef.moveSpeedMultiplier *
+        getCharacterClass(f.classId).speedMult *
+        getEffectiveWeaponHandling(f.classId, f.weapon).moveSpeedMult *
         (f.action === "BLOCK" || f.action === "PARRY_WINDOW" ? BLOCK_MOVE_MULTIPLIER : 1);
       const speed = BASE_MOVE_SPEED * speedMult;
       f.vx = move.x * speed;

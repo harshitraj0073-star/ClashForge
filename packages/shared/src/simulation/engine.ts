@@ -325,7 +325,7 @@ function updateFighterState(
   f.lastProcessedInputSeq = Math.max(f.lastProcessedInputSeq, input.seq);
 
   // Server-authoritative class skill activation (E key)
-  if (input.skill && f.skillCooldownMs <= 0 && f.action !== "KO" && f.action !== "VICTORY") {
+  if (input.skill && f.skillCooldownMs <= 0 && canStartAction(f)) {
     const classDef = getCharacterClass(f.classId);
     f.skillCooldownMs = classDef.skillCooldownMs;
     f.skillActiveMs = classDef.skillDurationMs;
@@ -403,8 +403,9 @@ function updateFighterState(
     }
     case "DODGE": {
       f.actionTimerMs += dtMs;
-      f.vx = f.dodgeDirX * DODGE_SPEED;
-      f.vz = f.dodgeDirZ * DODGE_SPEED;
+      const dash = f.classId === "duelist" && f.skillActiveMs > 0 ? 1.45 : 1;
+      f.vx = f.dodgeDirX * DODGE_SPEED * dash;
+      f.vz = f.dodgeDirZ * DODGE_SPEED * dash;
       if (f.actionTimerMs >= f.actionDurationMs) {
         f.action = "IDLE";
         f.actionTimerMs = 0;
@@ -547,11 +548,12 @@ function resolveAttackHit(
     attacker.action = "PARRY_STAGGER";
     attacker.actionTimerMs = 0;
     attacker.actionDurationMs = 900;
+    const parried = attacker.activeAttack;
     attacker.activeAttack = null;
     attacker.vx = -dirX * 3.4;
     attacker.vz = -dirZ * 3.4;
     pushEvent(state, events, "PARRY", defender, attacker, {
-      attackKind: attacker.activeAttack ?? undefined,
+      attackKind: parried,
       staminaDelta: 25,
     });
     return;
@@ -644,6 +646,21 @@ function resolveAttackHit(
   }
 }
 
+/** Both swings are judged as they stood before either landed, so slot order gives no advantage. */
+function resolveTrade(state: MatchState, events: CombatEvent[], f0: FighterState, f1: FighterState): void {
+  const { action, activeAttack, hasHitThisSwing } = f1;
+  resolveAttackHit(state, events, f0, f1);
+  const interrupted = action === "ATTACK_ACTIVE" && (f1.action === "HIT_STUN" || f1.action === "KO");
+  if (!interrupted) {
+    resolveAttackHit(state, events, f1, f0);
+    return;
+  }
+  const stun = { action: f1.action, actionTimerMs: f1.actionTimerMs, actionDurationMs: f1.actionDurationMs };
+  Object.assign(f1, { action, activeAttack, hasHitThisSwing });
+  resolveAttackHit(state, events, f1, f0);
+  Object.assign(f1, stun, { activeAttack: null, hasHitThisSwing: false });
+}
+
 /**
  * Pure deterministic simulation step shared identically between local Practice-vs-Bot
  * and the 30 Hz authoritative WebSocket server.
@@ -692,8 +709,7 @@ export function stepMatch(
 
   separateFighters(f0, f1);
 
-  resolveAttackHit(next, events, f0, f1);
-  resolveAttackHit(next, events, f1, f0);
+  resolveTrade(next, events, f0, f1);
 
   // Check KO win condition
   if (f0.hp <= 0 && f1.hp <= 0) {

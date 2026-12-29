@@ -1,5 +1,6 @@
 import { FIXED_DT_MS, ServerMessageSchema } from "@clashforge/shared";
 import type {
+  CharacterClassId,
   ClientMessage,
   FighterState,
   PlayerInput,
@@ -63,6 +64,7 @@ export class ClashforgeWsClient {
   private pingMs = 0;
   private activeRoomCode: string | null = null;
   private activeWeapon: WeaponId = "sword_shield";
+  private activeClass: CharacterClassId = "vanguard";
   private intentionalDisconnect = false;
 
   constructor(callbacks: WsClientCallbacks, url = getDefaultWsUrl()) {
@@ -208,19 +210,21 @@ export class ClashforgeWsClient {
     }
   }
 
-  public createRoom(weapon: WeaponId): void {
+  public createRoom(weapon: WeaponId, classId: CharacterClassId = this.activeClass): void {
     this.activeWeapon = weapon;
-    this.send({ type: "CREATE_ROOM", weapon });
+    this.activeClass = classId;
+    this.send({ type: "CREATE_ROOM", weapon, classId });
   }
 
-  public joinRoom(roomCode: string, weapon: WeaponId): void {
+  public joinRoom(roomCode: string, weapon: WeaponId, classId: CharacterClassId = this.activeClass): void {
+    this.activeClass = classId;
     this.activeRoomCode = roomCode.toUpperCase();
     this.activeWeapon = weapon;
     let reconnectToken: string | undefined;
     if (typeof window !== "undefined") {
       reconnectToken = window.sessionStorage.getItem(tokenKey(roomCode)) ?? undefined;
     }
-    this.send({ type: "JOIN_ROOM", roomCode, weapon, reconnectToken });
+    this.send({ type: "JOIN_ROOM", roomCode, weapon, classId, reconnectToken });
   }
 
   public selectWeapon(weapon: WeaponId): void {

@@ -524,11 +524,11 @@ function ArenaContent() {
     client.connect(() => {
       const preferredWeapon = getSettingsSnapshot().locker.defaultWeapon;
       if (modeParam === "create" && !roomParam) {
-        client.createRoom(preferredWeapon);
+        client.createRoom(preferredWeapon, initialClassId);
       } else if (roomParam) {
         const normalized = normalizeRoomCode(roomParam);
         if (isValidRoomCode(normalized)) {
-          client.joinRoom(normalized, preferredWeapon);
+          client.joinRoom(normalized, preferredWeapon, initialClassId);
         } else {
           setErrorMsg("Invalid room code in URL.");
         }

@@ -12,6 +12,7 @@ import {
   stepMatch,
 } from "@clashforge/shared";
 import type {
+  CharacterClassId,
   MatchState,
   PlayerInput,
   PlayerSlot,
@@ -27,6 +28,7 @@ export interface RoomMember {
   id: string;
   slot: PlayerSlot;
   weapon: WeaponId;
+  classId: CharacterClassId;
   ready: boolean;
   connected: boolean;
   reconnectToken: string;
@@ -68,6 +70,7 @@ export class Room {
     sendFn: SendFn,
     onDestroy: (code: string) => void,
     nowMs = Date.now(),
+    hostClass: CharacterClassId = "vanguard",
   ) {
     this.code = code;
     this.createdAtMs = nowMs;
@@ -80,6 +83,7 @@ export class Room {
       id: hostId,
       slot: 0,
       weapon: hostWeapon,
+      classId: hostClass,
       ready: false,
       connected: true,
       reconnectToken: hostToken,
@@ -130,6 +134,7 @@ export class Room {
     weapon: WeaponId,
     reconnectToken: string,
     nowMs = Date.now(),
+    classId: CharacterClassId = "vanguard",
   ): RoomMember | null {
     if (!this.canAddPlayer()) return null;
     this.lastActivityMs = nowMs;
@@ -142,6 +147,7 @@ export class Room {
       id: playerId,
       slot,
       weapon,
+      classId,
       ready: false,
       connected: true,
       reconnectToken,
@@ -163,6 +169,7 @@ export class Room {
     if (!m) return null;
     m.connected = true;
     m.disconnectedAtMs = null;
+    m.lastInput = createNeutralInput(0); // a reloaded tab restarts seq at 0
     m.lastSeenMs = nowMs;
     this.lastActivityMs = nowMs;
     this.broadcast({ type: "PLAYER_RECONNECTED", playerId });
@@ -178,6 +185,8 @@ export class Room {
     if (!m) return;
     m.connected = false;
     m.disconnectedAtMs = nowMs;
+    m.lastInput = createNeutralInput(m.lastInput.seq);
+    m.pendingLight = m.pendingHeavy = m.pendingDodge = m.pendingBlockPress = false;
     this.lastActivityMs = nowMs;
     this.broadcast({
       type: "PLAYER_DISCONNECTED",
@@ -265,7 +274,7 @@ export class Room {
       const p0 = list[0];
       const p1 = list[1];
       if (p0 && p1 && p0.ready && p1.ready && p0.connected && p1.connected) {
-        this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon));
+        this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon, p0.classId, p1.classId));
         this.resetMemberReady();
         this.broadcastRoomState();
         this.broadcast({
@@ -294,7 +303,7 @@ export class Room {
       p0.rematchRequested = false;
       p1.rematchRequested = false;
       this.resetMemberReady();
-      this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon));
+      this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon, p0.classId, p1.classId));
       this.broadcastRoomState();
       this.broadcast({
         type: "ROUND_START",
@@ -463,6 +472,7 @@ export class Room {
           id: m.id,
           slot: m.slot,
           weapon: m.weapon,
+          classId: m.classId,
           ready: m.ready,
           connected: m.connected,
           roundsWon: fighter?.roundsWon ?? 0,

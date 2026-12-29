@@ -4,7 +4,7 @@ import {
   generateRoomCode,
   normalizeRoomCode,
 } from "@clashforge/shared";
-import type { WeaponId } from "@clashforge/shared";
+import type { CharacterClassId, WeaponId } from "@clashforge/shared";
 import { SlidingWindowRateLimiter } from "../validation/rateLimit.js";
 import { Room } from "./Room.js";
 import type { RoomMember, SendFn } from "./Room.js";
@@ -49,6 +49,7 @@ export class RoomManager {
     clientIp: string,
     weapon: WeaponId = "sword_shield",
     nowMs = Date.now(),
+    classId: CharacterClassId = "vanguard",
   ): { room: Room; playerId: string; reconnectToken: string } | { error: "RATE_LIMITED" } {
     if (!this.rateLimiter.allow(clientIp, nowMs)) {
       return { error: "RATE_LIMITED" };
@@ -73,6 +74,7 @@ export class RoomManager {
         this.rooms.delete(destroyedCode);
       },
       nowMs,
+      classId,
     );
     this.rooms.set(code, room);
     return { room, playerId, reconnectToken };
@@ -83,6 +85,7 @@ export class RoomManager {
     weapon: WeaponId = "great_sword",
     reconnectToken?: string,
     nowMs = Date.now(),
+    classId: CharacterClassId = "vanguard",
   ):
     | { room: Room; member: RoomMember; reconnected: boolean }
     | { error: "ROOM_NOT_FOUND" | "ROOM_FULL" | "RECONNECT_FAILED" } {
@@ -107,7 +110,7 @@ export class RoomManager {
       return { error: "ROOM_FULL" };
     }
 
-    const member = room.addPlayer(createPlayerId(), weapon, createToken(), nowMs);
+    const member = room.addPlayer(createPlayerId(), weapon, createToken(), nowMs, classId);
     if (!member) {
       return { error: "ROOM_FULL" };
     }
