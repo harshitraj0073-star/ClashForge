@@ -3,7 +3,7 @@
 > **Zero-login, instant-link 1v1 3D medieval arena duels — straight in your browser.**  
 > Pick your class, customize your weapon & heraldry in the sunlit 360° 3D lobby, and settle it with steel, axe, greatsword, or armored fists in a golden-hour sandstone colosseum.
 
-![ClashForge Sunlit Sandstone Arena](blender/renders/arena_hero_3quarter.png)
+![ClashForge Sunlit Sandstone Arena (Baked AO)](blender/renders/phase3_arena_hero.png)
 
 ## ✨ Highlights
 
@@ -49,13 +49,25 @@
 
 ## 🖼️ Asset Previews
 
-| Duelist (Maria) | Vanguard (Paladin) | Juggernaut (Castle Guard) |
-| :---: | :---: | :---: |
-| ![Duelist Maria](blender/renders/class_duelist_maria.png) | ![Vanguard Paladin](blender/renders/fighter_p1_cobalt_weapons.png) | ![Juggernaut Guard](blender/renders/class_juggernaut_guard.png) |
+| Upgraded Characters Lineup — Combat-Ready Idle (Duelist · Vanguard · Juggernaut) |
+| :---: |
+| ![Upgraded Characters Lineup](blender/renders/phase1_before_after_characters.png) |
 
-| Great Sword | Armored Boxing Gauntlets | Paladin + Great Sword |
+| Sword & Shield (Phase 3 PBR) | Great Sword (Phase 3 PBR) | Battle Axe (Phase 1 PBR) |
 | :---: | :---: | :---: |
-| ![Great Sword Hero](blender/renders/weapons_great_sword_hero.png) | ![Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) | ![Paladin Great Sword](blender/renders/fighter_p2_amber_greatsword.png) |
+| ![Sword and Shield PBR Macro](blender/renders/phase3_sword_shield_macro.png) | ![Great Sword PBR Macro](blender/renders/phase3_great_sword_macro.png) | ![Battle Axe PBR Macro](blender/renders/phase1_battle_axe_macro.png) |
+
+| Iron Gauntlets (Original Fit) | Sunlit Arena (Phase 3 Baked AO) |
+| :---: | :---: |
+| ![Iron Gauntlets](blender/renders/fighter_p1_cobalt_gauntlets.png) | ![Phase 3 Arena Hero](blender/renders/phase3_arena_hero.png) |
+
+### ✨ Latest Visual & Asset Upgrades
+
+- **Full Packed PBR + AO Pipeline:** All 3 fighters (`fighter_duelist.glb`, `fighter.glb`, `fighter_juggernaut.glb`) now ship with packed **Albedo + ORM (Occlusion/Roughness/Metallic) + Normal + AO** textures, preserving all `47` Mixamo animation clips and bone rigs.
+- **Material & Lighting Realism:** Removed legacy `roughnessMap`/`metalnessMap` stripping and high emissive workarounds in `attachWeapons.ts` (`envMapIntensity`: `1.25` characters / `1.35` weapons; `emissiveIntensity`: `0.04` / `0.05`).
+- **Character Polish:** Adjusted Maria's non-metallic skin tone to a natural fair rosy-peach shade (`?v=pbr4`) via ORM masking without touching steel or gold trim; tuned Juggernaut's gauntlet socket scale (`1.08 → 0.86`) and relaxed Lobby `idle` stance (`?v=pbr5`) to clear his helmet.
+- **Weapons & Arena Upgrade:** Re-textured **Sword & Shield** (`?v=pbr3`), **Great Sword** (`?v=pbr3`), and **Battle Axe** (`0.03 → 7.14 MB` full PBR), kept original full-size **Iron Gauntlets** (`4.74 MB`, `?v=pbr2`), and baked Cycles GPU **ambient occlusion** onto **`6/7` arena materials** (`TEXCOORD_1`, `?v=pbr3`).
+- **Texture Compression:** `tools/compress_glb_textures.py` reduced GLB bundle weight by **~143.6 MB** across Phases 1–3 (`0` errors in `tools/validate_glbs.py`).
 
 ## 🏗️ Architecture
 
