@@ -153,10 +153,16 @@ function BrazierEmbers({ scale }: { scale: number }) {
 }
 
 const TOTAL_SNOW = 220;
+const BLIZZARD_PERIOD_SEC = 35;
+const AURORA_GREEN = new THREE.Color("#34d399");
+const AURORA_CYAN = new THREE.Color("#65dfff");
+const AURORA_BLUE = new THREE.Color("#3b82f6");
+const _auroraScratch = new THREE.Color();
 
 /**
- * Lightweight falling snow for Frostfall Citadel, sparser over the center duel circle
- * so fighters and attack telegraphs stay crystal clear. Zero per-frame allocations.
+ * Lightweight falling snow for Frostfall Citadel with a gentle ~35s dynamic blizzard swell.
+ * Sparser in the central r < 5.5m duel zone so fighters and attack telegraphs stay crystal clear.
+ * Zero per-frame allocations.
  */
 function SnowParticles({ scale }: { scale: number }) {
   const meshRef = useRef<InstancedMesh>(null);
@@ -167,7 +173,7 @@ function SnowParticles({ scale }: { scale: number }) {
       new THREE.MeshBasicMaterial({
         color: "#e9f4ff",
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.68,
         depthWrite: false,
       }),
     [],
@@ -176,10 +182,10 @@ function SnowParticles({ scale }: { scale: number }) {
   const seeds = useMemo(() => {
     const arr: Array<{ x: number; z: number; phase: number; speed: number; drift: number; size: number }> = [];
     for (let i = 0; i < TOTAL_SNOW; i++) {
-      // Push flakes slightly toward outer perimeter so center stays uncluttered
-      const ang = ((i * 2.39996) % (Math.PI * 2));
-      const rNorm = 0.28 + 0.72 * Math.sqrt(((i * 0.6180339) % 1));
-      const r = rNorm * 13.5 * scale;
+      // Keep central r < 5.5m duel zone sparse (~12% of flakes); concentrate rest along outer ring
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const u = (i * 0.6180339) % 1;
+      const r = (i % 8 === 0 ? 1.8 + u * 3.7 : 5.5 + Math.sqrt(u) * 9.0) * scale;
       arr.push({
         x: Math.cos(ang) * r,
         z: Math.sin(ang) * r,
@@ -203,12 +209,18 @@ function SnowParticles({ scale }: { scale: number }) {
     const inst = meshRef.current;
     if (!inst) return;
     const t = state.clock.elapsedTime;
+    // Gentle ~35s blizzard swell modulating drift amplitude & opacity
+    const swell = 0.5 + 0.5 * Math.sin(t * ((Math.PI * 2) / BLIZZARD_PERIOD_SEC));
+    const driftAmp = 0.45 + swell * 0.65;
+    const speedBoost = 1.0 + swell * 0.25;
+    mat.opacity = 0.58 + swell * 0.24;
+
     for (let i = 0; i < TOTAL_SNOW; i++) {
       const s = seeds[i]!;
-      const fall = (t * s.speed + s.phase) % 1;
+      const fall = (t * s.speed * speedBoost + s.phase) % 1;
       const y = (1 - fall) * 11.5 * scale;
-      const wx = s.x + Math.sin(t * s.drift + s.phase * 6.28) * 0.45;
-      const wz = s.z + Math.cos(t * s.drift * 0.8 + s.phase * 6.28) * 0.45;
+      const wx = s.x + Math.sin(t * s.drift + s.phase * 6.28) * driftAmp;
+      const wz = s.z + Math.cos(t * s.drift * 0.8 + s.phase * 6.28) * driftAmp;
       dummy.position.set(wx, y, wz);
       dummy.scale.setScalar(s.size * Math.sin(fall * Math.PI));
       dummy.rotation.set(t + i, t * 0.7, 0);
@@ -228,12 +240,21 @@ function SnowParticles({ scale }: { scale: number }) {
   );
 }
 
-/** Subtle northern aurora sky ribbon behind Frostfall Citadel. */
+/** Subtle northern aurora sky ribbon shimmering across green-cyan-blue behind Frostfall Citadel. */
 function AuroraRibbon() {
   const matRef = useRef<THREE.MeshBasicMaterial>(null);
   useFrame((state) => {
-    if (!matRef.current) return;
-    matRef.current.opacity = 0.16 + Math.sin(state.clock.elapsedTime * 0.4) * 0.05;
+    const mat = matRef.current;
+    if (!mat) return;
+    const t = state.clock.elapsedTime;
+    const wave = 0.5 + 0.5 * Math.sin(t * 0.28);
+    if (wave < 0.5) {
+      _auroraScratch.copy(AURORA_GREEN).lerp(AURORA_CYAN, wave * 2);
+    } else {
+      _auroraScratch.copy(AURORA_CYAN).lerp(AURORA_BLUE, (wave - 0.5) * 2);
+    }
+    mat.color.copy(_auroraScratch);
+    mat.opacity = 0.18 + Math.sin(t * 0.45) * 0.06;
   });
   return (
     <mesh position={[0, 14, -28]} rotation={[0.18, 0, 0.04]} name="frostfall_aurora">
@@ -242,7 +263,7 @@ function AuroraRibbon() {
         ref={matRef}
         color="#65dfff"
         transparent
-        opacity={0.18}
+        opacity={0.2}
         depthWrite={false}
         side={THREE.DoubleSide}
       />
@@ -326,40 +347,79 @@ export function ArenaEnvironment({
       <color attach="background" args={[config.background]} />
       <fog attach="fog" args={[config.fog.color, config.fog.near, config.fog.far]} />
 
-      {/* Zero-CDN procedural IBL environment so high-metalness Paladin armor & weapons gleam in daylight */}
-      <Environment resolution={256} frames={1}>
-        <Lightformer
-          form="rect"
-          intensity={2.6}
-          color="#fff4dc"
-          position={[8, 12, 8]}
-          scale={[16, 16, 1]}
-          target={[0, 0, 0]}
-        />
-        <Lightformer
-          form="ring"
-          intensity={1.6}
-          color="#a8ccf0"
-          position={[0, 14, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-          scale={24}
-        />
-        <Lightformer
-          form="rect"
-          intensity={1.15}
-          color="#d4bfa0"
-          position={[0, -6, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          scale={[26, 26, 1]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={1.2}
-          color="#dbeafe"
-          position={[-10, 5, -10]}
-          scale={[14, 8, 1]}
-          target={[0, 1, 0]}
-        />
+      {/* Zero-CDN procedural IBL environment so high-metalness Paladin armor & weapons gleam */}
+      <Environment key={config.id} resolution={256} frames={1}>
+        {config.id === "frostfall_citadel" ? (
+          <>
+            <Lightformer
+              form="rect"
+              intensity={2.4}
+              color="#cfe8ff"
+              position={[8, 12, 8]}
+              scale={[16, 16, 1]}
+              target={[0, 0, 0]}
+            />
+            <Lightformer
+              form="ring"
+              intensity={1.7}
+              color="#65dfff"
+              position={[0, 14, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
+              scale={24}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.0}
+              color="#3b5573"
+              position={[0, -6, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              scale={[26, 26, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={0.55}
+              color="#f59e0b"
+              position={[-10, 5, -10]}
+              scale={[14, 8, 1]}
+              target={[0, 1, 0]}
+            />
+          </>
+        ) : (
+          <>
+            <Lightformer
+              form="rect"
+              intensity={2.6}
+              color="#fff4dc"
+              position={[8, 12, 8]}
+              scale={[16, 16, 1]}
+              target={[0, 0, 0]}
+            />
+            <Lightformer
+              form="ring"
+              intensity={1.6}
+              color="#a8ccf0"
+              position={[0, 14, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
+              scale={24}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.15}
+              color="#d4bfa0"
+              position={[0, -6, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              scale={[26, 26, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.2}
+              color="#dbeafe"
+              position={[-10, 5, -10]}
+              scale={[14, 8, 1]}
+              target={[0, 1, 0]}
+            />
+          </>
+        )}
       </Environment>
 
       {/* Lighting rig driven by arenaRegistry */}
