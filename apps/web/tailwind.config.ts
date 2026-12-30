@@ -1,10 +1,11 @@
+import path from "node:path";
 import type { Config } from "tailwindcss";
 
 const config: Config = {
   content: [
-    "./app/**/*.{ts,tsx}",
-    "./components/**/*.{ts,tsx}",
-    "./game/**/*.{ts,tsx}",
+    path.join(__dirname, "app/**/*.{ts,tsx}"),
+    path.join(__dirname, "components/**/*.{ts,tsx}"),
+    path.join(__dirname, "game/**/*.{ts,tsx}"),
   ],
   theme: {
     extend: {
