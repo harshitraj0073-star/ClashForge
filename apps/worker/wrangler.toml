@@ -1,0 +1,17 @@
+name = "clashforge-ws"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[alias]
+"@clashforge/shared" = "../../packages/shared/src/index.ts"
+
+[vars]
+ALLOWED_ORIGINS = "https://clashforge.harshit-raj-007-3.workers.dev,http://127.0.0.1:3000,http://localhost:3000"
+
+[[durable_objects.bindings]]
+name = "DUEL_ROOM"
+class_name = "DuelRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DuelRoomDO"]

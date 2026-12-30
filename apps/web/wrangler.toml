@@ -1,0 +1,7 @@
+name = "clashforge"
+compatibility_date = "2025-04-01"
+
+[assets]
+directory = "./out"
+html_handling = "auto-trailing-slash"
+not_found_handling = "single-page-application"
