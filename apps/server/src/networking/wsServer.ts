@@ -15,6 +15,7 @@ interface SocketSession {
   ip: string;
   roomCode: string | null;
   playerId: string | null;
+  role: "player" | "spectator" | null;
 }
 
 export interface ClashforgeServerOptions {
@@ -106,6 +107,7 @@ export async function startClashforgeServer(
       ip: extractClientIp(req),
       roomCode: null,
       playerId: null,
+      role: null,
     };
     const inputRateLimiter = new SlidingWindowRateLimiter(90, 1_000);
     const emoteRateLimiter = new SlidingWindowRateLimiter(1, 1_200);
@@ -114,15 +116,18 @@ export async function startClashforgeServer(
       if (!session.roomCode || !session.playerId) return;
       const room = roomManager.getRoom(session.roomCode);
       const pid = session.playerId;
+      const role = session.role;
       // A newer socket already owns this player: the stale one must not touch the room.
       const owner = playerSockets.get(pid)?.ws;
       if (owner && owner !== ws) {
-        session.roomCode = session.playerId = null;
+        session.roomCode = session.playerId = session.role = null;
         return;
       }
       playerSockets.delete(pid);
       if (room) {
-        if (gracefulLeave) {
+        if (role === "spectator") {
+          room.removeSpectator(pid);
+        } else if (gracefulLeave) {
           room.removePlayer(pid);
         } else {
           room.markDisconnected(pid);
@@ -130,6 +135,7 @@ export async function startClashforgeServer(
       }
       session.roomCode = null;
       session.playerId = null;
+      session.role = null;
     };
 
     ws.on("message", (rawData) => {
@@ -174,6 +180,7 @@ export async function startClashforgeServer(
           }
           session.roomCode = created.room.code;
           session.playerId = created.playerId;
+          session.role = "player";
           playerSockets.set(created.playerId, session);
           sendJson(ws, {
             type: "ROOM_CREATED",
@@ -214,6 +221,7 @@ export async function startClashforgeServer(
           }
           session.roomCode = joined.room.code;
           session.playerId = joined.member.id;
+          session.role = "player";
           playerSockets.set(joined.member.id, session);
           sendJson(ws, {
             type: "ROOM_JOINED",
@@ -227,9 +235,47 @@ export async function startClashforgeServer(
           joined.room.broadcastRoomState();
           break;
         }
+        case "SPECTATE_ROOM": {
+          if (!joinRateLimiter.allow(session.ip)) {
+            sendError(ws, "RATE_LIMITED", "Too many room join attempts recently");
+            return;
+          }
+          if (session.roomCode) {
+            detachFromCurrentRoom(true);
+          }
+          const spectated = roomManager.spectateRoom(msg.roomCode);
+          if ("error" in spectated) {
+            sendError(
+              ws,
+              spectated.error,
+              spectated.error === "ROOM_FULL"
+                ? "Spectator limit reached"
+                : "Room not found",
+            );
+            return;
+          }
+          session.roomCode = spectated.room.code;
+          session.playerId = spectated.spectatorId;
+          session.role = "spectator";
+          playerSockets.set(spectated.spectatorId, session);
+          sendJson(ws, {
+            type: "SPECTATOR_JOINED",
+            roomCode: spectated.room.code,
+            room: spectated.room.getSnapshotInfo(),
+            spectatorCount: spectated.spectatorCount,
+          });
+          if (spectated.room.match) {
+            sendJson(ws, spectated.room.buildSnapshot());
+          }
+          break;
+        }
         case "SELECT_WEAPON": {
           if (!session.roomCode || !session.playerId) {
             sendError(ws, "NOT_IN_ROOM", "Join a room first");
+            return;
+          }
+          if (session.role === "spectator") {
+            sendError(ws, "INVALID_ACTION", "Spectators cannot select weapons");
             return;
           }
           const room = roomManager.getRoom(session.roomCode);
@@ -248,11 +294,15 @@ export async function startClashforgeServer(
             sendError(ws, "NOT_IN_ROOM", "Join a room first");
             return;
           }
+          if (session.role === "spectator") {
+            sendError(ws, "INVALID_ACTION", "Spectators cannot ready up");
+            return;
+          }
           roomManager.getRoom(session.roomCode)?.setReady(session.playerId, msg.ready);
           break;
         }
         case "INPUT": {
-          if (!session.roomCode || !session.playerId) {
+          if (!session.roomCode || !session.playerId || session.role === "spectator") {
             return;
           }
           if (!inputRateLimiter.allow("input")) {
@@ -262,7 +312,7 @@ export async function startClashforgeServer(
           break;
         }
         case "EMOTE": {
-          if (!session.roomCode || !session.playerId) {
+          if (!session.roomCode || !session.playerId || session.role === "spectator") {
             return;
           }
           if (!emoteRateLimiter.allow("emote")) {
@@ -274,6 +324,10 @@ export async function startClashforgeServer(
         case "REMATCH_REQUEST": {
           if (!session.roomCode || !session.playerId) {
             sendError(ws, "NOT_IN_ROOM", "Join a room first");
+            return;
+          }
+          if (session.role === "spectator") {
+            sendError(ws, "INVALID_ACTION", "Spectators cannot request rematch");
             return;
           }
           roomManager.getRoom(session.roomCode)?.requestRematch(session.playerId);

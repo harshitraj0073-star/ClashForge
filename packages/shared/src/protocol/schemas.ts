@@ -117,6 +117,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
       emoteId: EmoteIdSchema,
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("SPECTATE_ROOM"),
+      roomCode: RoomCodeSchema,
+    })
+    .strict(),
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -168,6 +174,7 @@ export const RoomStateSnapshotSchema = z.object({
   roundNumber: z.number().int(),
   players: z.array(RoomPlayerInfoSchema),
   hostId: z.string(),
+  spectatorCount: z.number().int().min(0).default(0),
 });
 
 export const CombatEventSchema = z.object({
@@ -272,6 +279,12 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
     senderId: z.string(),
     slot: z.union([z.literal(0), z.literal(1)]),
     emoteId: EmoteIdSchema,
+  }),
+  z.object({
+    type: z.literal("SPECTATOR_JOINED"),
+    roomCode: z.string(),
+    room: RoomStateSnapshotSchema,
+    spectatorCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("ERROR"),

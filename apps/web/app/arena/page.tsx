@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   Copy,
+  Eye,
   Flame,
   Home,
   MessageSquare,
@@ -133,6 +134,7 @@ function ArenaContent() {
   const settings = useClashforgeSettings();
   const modeParam = searchParams.get("mode");
   const roomParam = searchParams.get("room");
+  const watchParam = searchParams.get("watch") === "1";
   const diffParam = (searchParams.get("difficulty") as Difficulty) || "medium";
   const isTrainingMode = modeParam === "training";
   const isBotMode = modeParam === "bot" || isTrainingMode || (!roomParam && modeParam !== "create");
@@ -190,9 +192,13 @@ function ArenaContent() {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [opponentOnline, setOpponentOnline] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [cameraMode, setCameraMode] = useState<CameraMode>(
-    () => getSettingsSnapshot().video.defaultCamera,
+  const [copiedSpectate, setCopiedSpectate] = useState(false);
+  const [isSpectating, setIsSpectating] = useState<boolean>(watchParam);
+  const isSpectatingRef = useRef<boolean>(watchParam);
+  const [cameraMode, setCameraMode] = useState<CameraMode>(() =>
+    watchParam ? "classic" : getSettingsSnapshot().video.defaultCamera,
   );
   const cameraModeRef = useRef<CameraMode>(cameraMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -235,6 +241,10 @@ function ArenaContent() {
   useEffect(() => {
     cameraModeRef.current = cameraMode;
   }, [cameraMode]);
+
+  useEffect(() => {
+    isSpectatingRef.current = isSpectating;
+  }, [isSpectating]);
 
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
@@ -571,6 +581,16 @@ function ArenaContent() {
         myPlayerIdRef.current = msg.playerId;
         mySlotRef.current = msg.slot;
         setErrorMsg(null);
+        setErrorCode(null);
+      },
+      onSpectatorJoined: (msg) => {
+        setRoomCode(msg.roomCode);
+        setRoomState(msg.room);
+        setIsSpectating(true);
+        isSpectatingRef.current = true;
+        setCameraMode("classic");
+        setErrorMsg(null);
+        setErrorCode(null);
       },
       onRoomState: (room) => {
         setRoomState(room);
@@ -581,25 +601,32 @@ function ArenaContent() {
         }
       },
       onSnapshot: (snap) => {
-        const myIdx = mySlotRef.current;
-        const otherIdx: PlayerSlot = myIdx === 0 ? 1 : 0;
-        const predicted = client.getLocalPredictedPose();
-        const localAuth = snap.fighters[myIdx];
-        const localMerged: FighterState = predicted
-          ? { ...localAuth, x: predicted.x, z: predicted.z, facing: predicted.facing }
-          : localAuth;
-        if (myIdx === 0) {
-          f0Ref.current = localMerged;
+        if (isSpectatingRef.current) {
+          f0Ref.current =
+            sampleInterpolatedFighter(client.snapshotBuffer, 0, 70) ?? snap.fighters[0];
+          f1Ref.current =
+            sampleInterpolatedFighter(client.snapshotBuffer, 1, 70) ?? snap.fighters[1];
         } else {
-          f1Ref.current = localMerged;
-        }
-        const interpOther = sampleInterpolatedFighter(client.snapshotBuffer, otherIdx, 70);
-        if (interpOther) {
-          if (otherIdx === 0) f0Ref.current = interpOther;
-          else f1Ref.current = interpOther;
-        } else {
-          if (otherIdx === 0) f0Ref.current = snap.fighters[0];
-          else f1Ref.current = snap.fighters[1];
+          const myIdx = mySlotRef.current;
+          const otherIdx: PlayerSlot = myIdx === 0 ? 1 : 0;
+          const predicted = client.getLocalPredictedPose();
+          const localAuth = snap.fighters[myIdx];
+          const localMerged: FighterState = predicted
+            ? { ...localAuth, x: predicted.x, z: predicted.z, facing: predicted.facing }
+            : localAuth;
+          if (myIdx === 0) {
+            f0Ref.current = localMerged;
+          } else {
+            f1Ref.current = localMerged;
+          }
+          const interpOther = sampleInterpolatedFighter(client.snapshotBuffer, otherIdx, 70);
+          if (interpOther) {
+            if (otherIdx === 0) f0Ref.current = interpOther;
+            else f1Ref.current = interpOther;
+          } else {
+            if (otherIdx === 0) f0Ref.current = snap.fighters[0];
+            else f1Ref.current = snap.fighters[1];
+          }
         }
 
         const mLike: MatchState = {
@@ -629,7 +656,10 @@ function ArenaContent() {
         setMyReady(false);
       },
       onLatency: (ms) => setLatencyMs(ms),
-      onError: (_code, message) => setErrorMsg(message),
+      onError: (code, message) => {
+        setErrorCode(code);
+        setErrorMsg(message);
+      },
       onOpponentConnection: (connected) => setOpponentOnline(connected),
       onEmote: (msg) => {
         if (msg.senderId === myPlayerIdRef.current) return;
@@ -656,7 +686,11 @@ function ArenaContent() {
       } else if (roomParam) {
         const normalized = normalizeRoomCode(roomParam);
         if (isValidRoomCode(normalized)) {
-          client.joinRoom(normalized, preferredWeapon, initialClassId);
+          if (watchParam) {
+            client.spectateRoom(normalized);
+          } else {
+            client.joinRoom(normalized, preferredWeapon, initialClassId);
+          }
         } else {
           setErrorMsg("Invalid room code in URL.");
         }
@@ -667,7 +701,7 @@ function ArenaContent() {
       client.disconnect();
       wsClientRef.current = null;
     };
-  }, [isBotMode, modeParam, roomParam, router, syncHudFromMatch, triggerCombatFeedback]);
+  }, [isBotMode, modeParam, roomParam, watchParam, router, syncHudFromMatch, triggerCombatFeedback]);
 
   // Per-frame loop callback (runs inside R3F useFrame — zero React state spam)
   const handleSceneFrame = useCallback(
@@ -811,6 +845,13 @@ function ArenaContent() {
       } else {
         const client = wsClientRef.current;
         if (!client) return;
+        if (isSpectatingRef.current) {
+          const i0 = sampleInterpolatedFighter(client.snapshotBuffer, 0, 70);
+          const i1 = sampleInterpolatedFighter(client.snapshotBuffer, 1, 70);
+          if (i0) f0Ref.current = i0;
+          if (i1) f1Ref.current = i1;
+          return;
+        }
         onlineSendAccumRef.current += deltaSec * 1000;
         if (onlineSendAccumRef.current >= FIXED_DT_MS) {
           onlineSendAccumRef.current -= FIXED_DT_MS;
@@ -929,6 +970,26 @@ function ArenaContent() {
     }
   };
 
+  const handleCopySpectateLink = async () => {
+    if (!roomCode) return;
+    const url = `${window.location.origin}/arena?room=${roomCode}&watch=1`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSpectate(true);
+      setTimeout(() => setCopiedSpectate(false), 1800);
+    } catch {
+      // Clipboard may be blocked in insecure contexts.
+    }
+  };
+
+  const handleSwitchToSpectate = () => {
+    const code = roomCode || (roomParam ? normalizeRoomCode(roomParam) : "");
+    if (!code) return;
+    setErrorMsg(null);
+    setErrorCode(null);
+    wsClientRef.current?.spectateRoom(code);
+  };
+
   const toggleMute = () => {
     updateAudioSettings({ muted: !settings.audio.muted });
   };
@@ -983,7 +1044,7 @@ function ArenaContent() {
             <div className="flex items-center justify-between text-xs font-bold tracking-wider">
               <span className="flex items-center gap-1.5 text-sky-400">
                 <span>
-                  P1 {mySlot === 0 ? "(YOU)" : ""} · {getWeaponDefinition(hud.p0Weapon).shortName}
+                  P1 {!isSpectating && mySlot === 0 ? "(YOU)" : ""} · {getWeaponDefinition(hud.p0Weapon).shortName}
                 </span>
                 <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-200">
                   {getCharacterClass(hud.p0ClassId).label}
@@ -1053,7 +1114,7 @@ function ArenaContent() {
                 </span>
                 <span>
                   {getWeaponDefinition(hud.p1Weapon).shortName} ·{" "}
-                  {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${mySlot === 1 ? "(YOU)" : ""}`}
+                  {isBotMode ? `BOT (${difficulty.toUpperCase()})` : `P2 ${!isSpectating && mySlot === 1 ? "(YOU)" : ""}`}
                 </span>
               </span>
             </div>
@@ -1130,7 +1191,74 @@ function ArenaContent() {
         </button>
       </div>
 
-      <div className="absolute right-4 top-32 z-20 flex items-center gap-2">
+      <div className="absolute right-4 top-32 z-20 flex flex-wrap items-center justify-end gap-2">
+        {!isBotMode && isSpectating && (
+          <>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/60 bg-slate-950/90 px-2.5 py-1.5 text-xs font-black tracking-wider text-rose-300 uppercase">
+              <Eye className="h-3.5 w-3.5 text-rose-400" />
+              LIVE · SPECTATING ({roomState?.spectatorCount ?? 1})
+            </div>
+            {roomCode && (
+              <button
+                type="button"
+                onClick={handleCopySpectateLink}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-slate-950/85 px-2.5 py-1.5 text-xs font-bold text-cyan-300 hover:bg-slate-900"
+              >
+                {copiedSpectate ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedSpectate ? "Copied!" : "Spectate Link"}
+              </button>
+            )}
+            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/85 p-1 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setCameraMode("classic")}
+                className={`rounded px-2 py-0.5 transition ${
+                  cameraMode === "classic"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                3/4 Arena
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMySlot(0);
+                  mySlotRef.current = 0;
+                  setCameraMode("third_person");
+                }}
+                className={`rounded px-2 py-0.5 transition ${
+                  cameraMode === "third_person" && mySlot === 0
+                    ? "bg-sky-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Follow P1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMySlot(1);
+                  mySlotRef.current = 1;
+                  setCameraMode("third_person");
+                }}
+                className={`rounded px-2 py-0.5 transition ${
+                  cameraMode === "third_person" && mySlot === 1
+                    ? "bg-amber-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Follow P2
+              </button>
+            </div>
+          </>
+        )}
+        {!isBotMode && !isSpectating && (roomState?.spectatorCount ?? 0) > 0 && (
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-semibold text-slate-300">
+            <Eye className="h-3.5 w-3.5 text-cyan-400" />
+            Spectators: {roomState?.spectatorCount}
+          </div>
+        )}
         {!isBotMode && (
           <div className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs font-mono text-slate-300">
             <Wifi
@@ -1181,7 +1309,7 @@ function ArenaContent() {
       )}
 
       {/* Online Pre-Match Lobby Overlay */}
-      {!isBotMode && hud.phase === "LOBBY" && (
+      {!isBotMode && !isSpectating && hud.phase === "LOBBY" && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#06090f]/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-slate-950/95 p-6 shadow-2xl">
             <div className="flex items-center justify-between">
@@ -1206,8 +1334,17 @@ function ArenaContent() {
             </div>
 
             {errorMsg && (
-              <div className="mt-4 rounded-xl border border-rose-500/50 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200">
-                {errorMsg}
+              <div className="mt-4 flex flex-col gap-2 rounded-xl border border-rose-500/50 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-200">
+                <span>{errorMsg}</span>
+                {errorCode === "ROOM_FULL" && (roomCode || roomParam) && (
+                  <button
+                    type="button"
+                    onClick={handleSwitchToSpectate}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-2 text-xs font-black tracking-wider text-slate-950 uppercase transition hover:bg-cyan-300"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> Watch Live (Spectate)
+                  </button>
+                )}
               </div>
             )}
 
@@ -1277,7 +1414,7 @@ function ArenaContent() {
       )}
 
       {/* Between-Round Overlay (allows weapon swap) */}
-      {hud.phase === "ROUND_END" && (
+      {hud.phase === "ROUND_END" && !isSpectating && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#06090f]/60 p-4 backdrop-blur-[2px]">
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-950/95 p-6 text-center shadow-2xl">
             <p className="text-xs font-bold tracking-[0.25em] text-slate-400 uppercase">
@@ -1391,13 +1528,15 @@ function ArenaContent() {
             </p>
 
             <div className="mt-6 flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={handleRematch}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 text-sm font-black tracking-wider text-slate-950 transition hover:bg-cyan-300"
-              >
-                <RotateCcw className="h-4 w-4" /> INSTANT REMATCH
-              </button>
+              {!isSpectating && (
+                <button
+                  type="button"
+                  onClick={handleRematch}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 text-sm font-black tracking-wider text-slate-950 transition hover:bg-cyan-300"
+                >
+                  <RotateCcw className="h-4 w-4" /> INSTANT REMATCH
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1448,29 +1587,33 @@ function ArenaContent() {
       )}
 
       {/* Quick Emote Bar (Z) & Settings Drawer (Esc) */}
-      <QuickEmoteBar
-        disabled={settingsOpen}
-        open={emoteOpen}
-        onOpenChange={setEmoteOpen}
-        onEmote={(id) => {
-          if (!isBotMode) wsClientRef.current?.sendEmote(id as EmoteId);
-        }}
-      />
+      {!isSpectating && (
+        <QuickEmoteBar
+          disabled={settingsOpen}
+          open={emoteOpen}
+          onOpenChange={setEmoteOpen}
+          onEmote={(id) => {
+            if (!isBotMode) wsClientRef.current?.sendEmote(id as EmoteId);
+          }}
+        />
+      )}
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {/* Compact Keyboard-First Control Strip */}
-      <footer className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-slate-700/90 bg-slate-950/85 px-5 py-1.5 font-mono text-[11px] text-slate-300 shadow-lg backdrop-blur-md">
-          <span><strong className="text-white">WASD</strong> Move</span>
-          <span><strong className="text-white">{formatKeyCode(settings.keybinds.light)}</strong> Light</span>
-          <span><strong className="text-white">{formatKeyCode(settings.keybinds.heavy)}</strong> Heavy</span>
-          <span><strong className="text-sky-400">{formatKeyCode(settings.keybinds.block)}</strong> Block/Parry</span>
-          <span><strong className="text-white">{formatKeyCode(settings.keybinds.dodge)}</strong> Dodge</span>
-          <span><strong className="text-cyan-300">{formatKeyCode(settings.keybinds.skill)}</strong> Skill</span>
-          <span><strong className="text-white">{formatKeyCode(settings.keybinds.camera)}</strong> Camera</span>
-          <span><strong className="text-amber-300">{formatKeyCode(settings.keybinds.emote)}</strong> Emotes</span>
-        </div>
-      </footer>
+      {!isSpectating && (
+        <footer className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-slate-700/90 bg-slate-950/85 px-5 py-1.5 font-mono text-[11px] text-slate-300 shadow-lg backdrop-blur-md">
+            <span><strong className="text-white">WASD</strong> Move</span>
+            <span><strong className="text-white">{formatKeyCode(settings.keybinds.light)}</strong> Light</span>
+            <span><strong className="text-white">{formatKeyCode(settings.keybinds.heavy)}</strong> Heavy</span>
+            <span><strong className="text-sky-400">{formatKeyCode(settings.keybinds.block)}</strong> Block/Parry</span>
+            <span><strong className="text-white">{formatKeyCode(settings.keybinds.dodge)}</strong> Dodge</span>
+            <span><strong className="text-cyan-300">{formatKeyCode(settings.keybinds.skill)}</strong> Skill</span>
+            <span><strong className="text-white">{formatKeyCode(settings.keybinds.camera)}</strong> Camera</span>
+            <span><strong className="text-amber-300">{formatKeyCode(settings.keybinds.emote)}</strong> Emotes</span>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

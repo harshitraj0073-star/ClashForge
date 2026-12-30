@@ -33,6 +33,7 @@ export interface WsClientCallbacks {
   onError: (code: string, message: string) => void;
   onOpponentConnection: (connected: boolean) => void;
   onEmote?: (msg: Extract<ServerMessage, { type: "EMOTE_BROADCAST" }>) => void;
+  onSpectatorJoined?: (msg: Extract<ServerMessage, { type: "SPECTATOR_JOINED" }>) => void;
 }
 
 export function getDefaultWsUrl(): string {
@@ -67,6 +68,7 @@ export class ClashforgeWsClient {
   private activeRoomCode: string | null = null;
   private activeWeapon: WeaponId = "sword_shield";
   private activeClass: CharacterClassId = "vanguard";
+  private spectateMode = false;
   private intentionalDisconnect = false;
 
   constructor(callbacks: WsClientCallbacks, url = getDefaultWsUrl()) {
@@ -164,7 +166,11 @@ export class ClashforgeWsClient {
           this.reconnectTimer = null;
           if (!this.intentionalDisconnect && this.activeRoomCode === code) {
             this.connect(() => {
-              this.joinRoom(code, weapon);
+              if (this.spectateMode) {
+                this.spectateRoom(code);
+              } else {
+                this.joinRoom(code, weapon);
+              }
             });
           }
         }, delayMs);
@@ -213,12 +219,14 @@ export class ClashforgeWsClient {
   }
 
   public createRoom(weapon: WeaponId, classId: CharacterClassId = this.activeClass): void {
+    this.spectateMode = false;
     this.activeWeapon = weapon;
     this.activeClass = classId;
     this.send({ type: "CREATE_ROOM", weapon, classId });
   }
 
   public joinRoom(roomCode: string, weapon: WeaponId, classId: CharacterClassId = this.activeClass): void {
+    this.spectateMode = false;
     this.activeClass = classId;
     this.activeRoomCode = roomCode.toUpperCase();
     this.activeWeapon = weapon;
@@ -227,6 +235,12 @@ export class ClashforgeWsClient {
       reconnectToken = window.sessionStorage.getItem(tokenKey(roomCode)) ?? undefined;
     }
     this.send({ type: "JOIN_ROOM", roomCode, weapon, classId, reconnectToken });
+  }
+
+  public spectateRoom(roomCode: string): void {
+    this.spectateMode = true;
+    this.activeRoomCode = roomCode.toUpperCase();
+    this.send({ type: "SPECTATE_ROOM", roomCode: this.activeRoomCode });
   }
 
   public selectWeapon(weapon: WeaponId): void {
@@ -273,6 +287,11 @@ export class ClashforgeWsClient {
         }
         this.callbacks.onRoomJoined(msg);
         break;
+      case "SPECTATOR_JOINED":
+        this.spectateMode = true;
+        this.activeRoomCode = msg.roomCode.toUpperCase();
+        this.callbacks.onSpectatorJoined?.(msg);
+        break;
       case "ROOM_STATE":
         this.callbacks.onRoomState(msg.room);
         break;
@@ -286,14 +305,16 @@ export class ClashforgeWsClient {
         if (this.snapshotBuffer.length > 20) {
           this.snapshotBuffer.shift();
         }
-        const localFighter = msg.fighters[this.localSlot];
-        const remoteFighter = msg.fighters[this.localSlot === 0 ? 1 : 0];
-        this.predictor.reconcile(
-          localFighter,
-          remoteFighter
-            ? { x: remoteFighter.x, z: remoteFighter.z, facing: remoteFighter.facing }
-            : null,
-        );
+        if (!this.spectateMode) {
+          const localFighter = msg.fighters[this.localSlot];
+          const remoteFighter = msg.fighters[this.localSlot === 0 ? 1 : 0];
+          this.predictor.reconcile(
+            localFighter,
+            remoteFighter
+              ? { x: remoteFighter.x, z: remoteFighter.z, facing: remoteFighter.facing }
+              : null,
+          );
+        }
         this.callbacks.onSnapshot(msg);
         break;
       }

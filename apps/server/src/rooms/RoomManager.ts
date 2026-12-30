@@ -17,6 +17,10 @@ function createPlayerId(): string {
   return `p_${crypto.randomBytes(6).toString("hex")}`;
 }
 
+function createSpectatorId(): string {
+  return `s_${crypto.randomBytes(6).toString("hex")}`;
+}
+
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly rateLimiter: SlidingWindowRateLimiter;
@@ -115,6 +119,24 @@ export class RoomManager {
       return { error: "ROOM_FULL" };
     }
     return { room, member, reconnected: false };
+  }
+
+  public spectateRoom(
+    rawCode: string,
+    nowMs = Date.now(),
+  ):
+    | { room: Room; spectatorId: string; spectatorCount: number }
+    | { error: "ROOM_NOT_FOUND" | "ROOM_FULL" } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) {
+      return { error: "ROOM_NOT_FOUND" };
+    }
+    const spectatorId = createSpectatorId();
+    if (!room.addSpectator(spectatorId, nowMs)) {
+      return { error: "ROOM_FULL" };
+    }
+    return { room, spectatorId, spectatorCount: room.spectatorCount };
   }
 
   public sweep(nowMs = Date.now()): number {

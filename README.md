@@ -11,7 +11,9 @@
 - **4 Distinct Weapon Archetypes (47 Baked Mixamo Mocap Clips per Fighter)** — **Sword & Shield**, **Great Sword**, **Iron Gauntlets**, and **Battle Axe** — each strictly isolated to its own Mixamo animation pack (zero cross-pack mixing) and mounted via baked glTF bone sockets (`tools/bake_sockets.py`).
 - **Sunlit Live 360° 3D Lobby & Heraldry Locker** — Drag 360° and scroll-zoom around your animated fighter on a sunlit sandstone pedestal, live-swap classes, weapons, and **5 Heraldry Palettes** (`Royal Cobalt`, `Burnt Amber`, `Crimson Guard`, `Gilded Paladin`, `Emerald Knight`), and jump straight into Practice vs. Bot or a Private Duel with zero login.
 - **Training Dojo (`/arena?mode=training`) + `[H]` 3D Hit-Sector Debug Overlay** — Endless local practice with `Idle`, `Block`, `Parry Drill` (rhythmic `1600 ms` swings), and `Spar` modes, auto-refill (`[R]` reset), live effective frame-data panel, and toggleable floor wedges matching server `range` and `arcDegrees`.
-- **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `ATTACK_STARTUP` weapon telegraph glow, `200 ms` parry window, class × weapon weight/handling physics, one-shot `pendingSkill` input latching, per-socket `INPUT` (`90/s`) & `EMOTE` (`1/1.2s`) rate limiting, reconnect `lastProcessedInputSeq` reset, duplicate-`seq` rejection, Duelist `Phantom Step` client prediction, and **Online Quick Emotes** (`Z` → `1–4`).
+- **Live Read-Only Spectator Mode (`?room=CODE&watch=1`)** — Up to `6` live spectators per room with a one-click `Watch Live (Spectate)` fallback on full rooms, `LIVE · SPECTATING (N)` HUD & shareable spectate link, instant camera switching (`3/4 Arena`, `Follow P1`, `Follow P2`), and strict server-side read-only enforcement.
+- **Combat Juice & Telegraph Polish** — Distinct Light (amber-gold) vs. Heavy (crimson-orange) `ATTACK_STARTUP` weapon telegraph pulses, `[E]` active class skill auras (*Phantom Step* cyan rings, *Iron Counter* golden shield ring, *Unstoppable* bronze-crimson floor pulse), and upgraded heavy/axe swing trails.
+- **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `200 ms` parry window, class × weapon weight/handling physics, one-shot `pendingSkill` input latching, per-socket `INPUT` (`90/s`) & `EMOTE` (`1/1.2s`) rate limiting, reconnect `lastProcessedInputSeq` reset, duplicate-`seq` rejection, Duelist `Phantom Step` client prediction, and **Online Quick Emotes** (`Z` → `1–4`).
 - **Upgraded PBR & Baked AO Sunlit Colosseum** — Hand-built Blender 5.3.1 sandstone arena (`6/7` architectural materials with baked `occlusionTexture`, fluted limestone columns, crimson swallowtail banners, wrought-iron braziers with drifting embers) rendered with ACES Filmic tone mapping and dynamic shadows at steady 60 FPS.
 - **Elden Ring-Style Over-the-Shoulder Camera & Live Settings** — Smooth lock-on third-person duel camera with instant `C` toggle to **Classic 3/4 Arena**, remappable keybinds, resolution/shadow/FOV/audio sliders, and `Z`-key Quick Emotes persisted in `localStorage`.
 
@@ -91,7 +93,7 @@ Requires **Node.js 20+** and **pnpm**.
 # Install dependencies
 pnpm install
 
-# Run shared unit (21) + server (13) + web prediction (7) tests (41/41)
+# Run shared unit (21) + server (14) + web prediction (7) tests (42/42)
 pnpm test
 
 # Start the authoritative 30 Hz WebSocket server + Next.js client

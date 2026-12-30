@@ -64,6 +64,23 @@ const TEAM_COLORS = {
   1: { primary: "#d97706", ring: "#d97706" }, // Burnt Amber
 } as const;
 
+const CLASS_SKILL_COLORS: Record<CharacterClassId, string> = {
+  duelist: "#06b6d4", // Cyan
+  vanguard: "#f59e0b", // Golden-amber
+  juggernaut: "#ef4444", // Crimson
+};
+
+const LIGHT_TELEGRAPH_COLOR = new THREE.Color("#f59e0b");
+const HEAVY_TELEGRAPH_COLOR_A = new THREE.Color("#ef4444");
+const HEAVY_TELEGRAPH_COLOR_B = new THREE.Color("#f97316");
+const _telegraphScratch = new THREE.Color();
+
+interface TelegraphMaterialSnapshot {
+  mat: THREE.MeshStandardMaterial;
+  origEmissive: THREE.Color;
+  origIntensity: number;
+}
+
 type BaseClipName =
   | "idle"
   | "walk"
@@ -170,11 +187,12 @@ function ActiveWeaponMount({
   hitStopRef,
 }: ActiveWeaponMountProps) {
   const weaponGltf = useGLTF(WEAPON_MODEL_URLS[weapon]);
-  const mountedRef = useRef<THREE.Object3D[]>([]);
-  const lastTelegraphRef = useRef<"light" | "heavy" | null>(null);
+  const snapshotsRef = useRef<TelegraphMaterialSnapshot[]>([]);
+  const wasTelegraphingRef = useRef<boolean>(false);
 
   useEffect(() => {
     const mounted: THREE.Object3D[] = [];
+    const snapshots: TelegraphMaterialSnapshot[] = [];
     for (const { meshName, socketName } of WEAPON_SOCKET_MAP[weapon]) {
       const socket = knightRoot.getObjectByName(socketName);
       const mesh = weaponGltf.scene.getObjectByName(meshName);
@@ -185,44 +203,76 @@ function ActiveWeaponMount({
       }
       const copy = mesh.clone(true);
       prepareWeaponMaterials(copy, teamColor);
-      socket.add(copy);
-      mounted.push(copy);
-    }
-    mountedRef.current = mounted;
-    lastTelegraphRef.current = null;
-
-    return () => {
-      for (const obj of mounted) {
-        obj.removeFromParent();
-      }
-      mountedRef.current = [];
-      lastTelegraphRef.current = null;
-    };
-  }, [weapon, weaponGltf.scene, knightRoot, teamColor]);
-
-  useFrame(() => {
-    if (hitStopRef.current > 0) return;
-    const f = stateRef.current;
-    const kind = f.action === "ATTACK_STARTUP" ? f.activeAttack : null;
-    if (kind === lastTelegraphRef.current) return;
-    lastTelegraphRef.current = kind;
-
-    const intensity = kind === "heavy" ? 0.55 : kind === "light" ? 0.22 : 0.05;
-    const tint = kind === "heavy" ? 0xffb347 : kind === "light" ? 0xfff3d6 : 0xffffff;
-    for (const root of mountedRef.current) {
-      root.traverse((obj) => {
+      copy.traverse((obj) => {
         if (!(obj as Mesh).isMesh) return;
         const mats = Array.isArray((obj as Mesh).material)
           ? ((obj as Mesh).material as THREE.MeshStandardMaterial[])
           : [(obj as Mesh).material as THREE.MeshStandardMaterial];
         for (const m of mats) {
-          if (!m || m.name === "team_accent" || m.name.startsWith("team_accent")) continue;
-          if (m.emissive) {
-            m.emissive.setHex(tint);
-            m.emissiveIntensity = intensity;
+          if (!m || !m.emissive || m.name === "team_accent" || m.name.startsWith("team_accent")) {
+            continue;
           }
+          snapshots.push({
+            mat: m,
+            origEmissive: m.emissive.clone(),
+            origIntensity: m.emissiveIntensity,
+          });
         }
       });
+      socket.add(copy);
+      mounted.push(copy);
+    }
+    snapshotsRef.current = snapshots;
+    wasTelegraphingRef.current = false;
+
+    return () => {
+      for (const snap of snapshots) {
+        snap.mat.emissive.copy(snap.origEmissive);
+        snap.mat.emissiveIntensity = snap.origIntensity;
+      }
+      for (const obj of mounted) {
+        obj.removeFromParent();
+      }
+      snapshotsRef.current = [];
+      wasTelegraphingRef.current = false;
+    };
+  }, [weapon, weaponGltf.scene, knightRoot, teamColor]);
+
+  useFrame((state) => {
+    if (hitStopRef.current > 0) return;
+    const f = stateRef.current;
+    const kind = f.action === "ATTACK_STARTUP" ? f.activeAttack : null;
+    const snaps = snapshotsRef.current;
+
+    if (!kind) {
+      if (wasTelegraphingRef.current) {
+        for (let i = 0; i < snaps.length; i++) {
+          const snap = snaps[i]!;
+          snap.mat.emissive.copy(snap.origEmissive);
+          snap.mat.emissiveIntensity = snap.origIntensity;
+        }
+        wasTelegraphingRef.current = false;
+      }
+      return;
+    }
+
+    wasTelegraphingRef.current = true;
+    const pulse = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 28);
+    if (kind === "heavy") {
+      _telegraphScratch.copy(HEAVY_TELEGRAPH_COLOR_A).lerp(HEAVY_TELEGRAPH_COLOR_B, pulse);
+      const intensity = 0.72 + pulse * 0.32;
+      for (let i = 0; i < snaps.length; i++) {
+        const snap = snaps[i]!;
+        snap.mat.emissive.copy(_telegraphScratch);
+        snap.mat.emissiveIntensity = intensity;
+      }
+    } else {
+      const intensity = 0.38 + pulse * 0.18;
+      for (let i = 0; i < snaps.length; i++) {
+        const snap = snaps[i]!;
+        snap.mat.emissive.copy(LIGHT_TELEGRAPH_COLOR);
+        snap.mat.emissiveIntensity = intensity;
+      }
     }
   });
 
@@ -233,6 +283,7 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
   const rootRef = useRef<Group>(null);
   const parryRingRef = useRef<Mesh>(null);
   const skillRingRef = useRef<Mesh>(null);
+  const skillAuraRef = useRef<Mesh>(null);
 
   const activeClipRef = useRef<ClipName | null>(null);
   const prevStateRef = useRef<FighterActionState>("IDLE");
@@ -456,16 +507,26 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
     }
     const cls = getCharacterClass(f.classId);
     root.scale.setScalar(cls.visualScale);
+    const skillActive = f.skillActiveMs > 0;
     if (skillRingRef.current) {
-      skillRingRef.current.visible = f.skillActiveMs > 0;
-      if (f.skillActiveMs > 0) {
-        const pulse = 1.0 + Math.sin(performance.now() * 0.02) * 0.08;
+      skillRingRef.current.visible = skillActive;
+      if (skillActive) {
+        const pulse = 1.0 + Math.sin(performance.now() * 0.02) * 0.09;
         skillRingRef.current.scale.setScalar(pulse);
+      }
+    }
+    if (skillAuraRef.current) {
+      skillAuraRef.current.visible = skillActive;
+      if (skillActive) {
+        const t = performance.now() * 0.015;
+        const radialPulse = 1.0 + Math.sin(t) * 0.05;
+        skillAuraRef.current.scale.set(radialPulse, 1.0, radialPulse);
+        skillAuraRef.current.rotation.y += delta * 1.8;
       }
     }
   });
 
-  const activeClassDef = getCharacterClass(resolvedClass);
+  const skillColor = CLASS_SKILL_COLORS[resolvedClass];
 
   return (
     <group ref={rootRef} name={`fighter_slot_${slot}`}>
@@ -481,10 +542,20 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
         <meshBasicMaterial color="#ffffff" transparent opacity={0.9} />
       </mesh>
 
-      {/* Class active skill cue (cyan Duelist / gold Vanguard / crimson Juggernaut) */}
+      {/* Class active skill cue (Duelist cyan / Vanguard golden-amber / Juggernaut crimson) */}
       <mesh ref={skillRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.035, 0]} visible={false}>
-        <ringGeometry args={[FIGHTER_RADIUS * 1.08, FIGHTER_RADIUS * 1.42, 32]} />
-        <meshBasicMaterial color={activeClassDef.accentColor} transparent opacity={0.85} />
+        <ringGeometry args={[FIGHTER_RADIUS * 1.08, FIGHTER_RADIUS * 1.46, 32]} />
+        <meshBasicMaterial color={skillColor} transparent opacity={0.9} depthWrite={false} />
+      </mesh>
+      <mesh ref={skillAuraRef} position={[0, FIGHTER_HEIGHT * 0.48, 0]} visible={false}>
+        <cylinderGeometry args={[FIGHTER_RADIUS * 0.88, FIGHTER_RADIUS * 1.08, FIGHTER_HEIGHT * 0.92, 24, 1, true]} />
+        <meshBasicMaterial
+          color={skillColor}
+          transparent
+          opacity={0.22}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
       </mesh>
 
       {/* Rigged Mixamo character with bone-parented weapons */}

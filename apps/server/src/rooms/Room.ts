@@ -51,6 +51,7 @@ export interface RoomMember {
  */
 export class Room {
   private static readonly MAX_CATCHUP_STEPS = 5;
+  public static readonly MAX_SPECTATORS = 6;
 
   public readonly code: string;
   public readonly createdAtMs: number;
@@ -59,6 +60,7 @@ export class Room {
   public match: MatchState | null = null;
 
   private readonly members = new Map<string, RoomMember>();
+  private readonly spectators = new Set<string>();
   private readonly sendFn: SendFn;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private lastTickAtMs = 0;
@@ -113,6 +115,26 @@ export class Room {
       if (m.connected) count += 1;
     }
     return count;
+  }
+
+  public get spectatorCount(): number {
+    return this.spectators.size;
+  }
+
+  public addSpectator(spectatorId: string, nowMs = Date.now()): boolean {
+    if (this.spectators.size >= Room.MAX_SPECTATORS) return false;
+    this.spectators.add(spectatorId);
+    this.broadcastRoomState();
+    if (this.match) {
+      this.sendFn(spectatorId, this.buildSnapshot(nowMs));
+    }
+    return true;
+  }
+
+  public removeSpectator(spectatorId: string): void {
+    if (this.spectators.delete(spectatorId)) {
+      this.broadcastRoomState();
+    }
   }
 
   public hasPlayer(playerId: string): boolean {
@@ -506,6 +528,7 @@ export class Room {
       roundNumber: this.match?.roundNumber ?? 1,
       players,
       hostId: this.hostId,
+      spectatorCount: this.spectators.size,
     };
   }
 
@@ -549,11 +572,15 @@ export class Room {
         this.sendFn(m.id, message);
       }
     }
+    for (const spectatorId of this.spectators) {
+      this.sendFn(spectatorId, message);
+    }
   }
 
   public dispose(): void {
     this.stopTickLoop();
     this.members.clear();
+    this.spectators.clear();
   }
 
   private resetMemberReady(): void {

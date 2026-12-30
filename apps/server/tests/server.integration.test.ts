@@ -352,4 +352,97 @@ describe("Clashforge raw ws server integration", () => {
     c1.close();
     c2.close();
   });
+
+  it("supports live spectators with read-only guards, MAX_SPECTATORS=6 cap, and safe disconnect", async () => {
+    const c1 = new TestWsClient(wsUrl);
+    const c2 = new TestWsClient(wsUrl);
+    await Promise.all([c1.open(), c2.open()]);
+
+    const createdP = c1.waitFor<Extract<ServerMessage, { type: "ROOM_CREATED" }>>(
+      (m) => m.type === "ROOM_CREATED",
+    );
+    c1.send({ type: "CREATE_ROOM", weapon: "sword_shield" });
+    const created = await createdP;
+
+    const joinedP = c2.waitFor<Extract<ServerMessage, { type: "ROOM_JOINED" }>>(
+      (m) => m.type === "ROOM_JOINED",
+    );
+    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "great_sword" });
+    await joinedP;
+
+    const startP = c1.waitFor<Extract<ServerMessage, { type: "ROUND_START" }>>(
+      (m) => m.type === "ROUND_START",
+    );
+    c1.send({ type: "SET_READY", ready: true });
+    c2.send({ type: "SET_READY", ready: true });
+    await startP;
+
+    // Join 6 spectators (MAX_SPECTATORS = 6)
+    const spectators: TestWsClient[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const s = new TestWsClient(wsUrl);
+      await s.open();
+      const specJoinedP = s.waitFor<Extract<ServerMessage, { type: "SPECTATOR_JOINED" }>>(
+        (m) => m.type === "SPECTATOR_JOINED",
+      );
+      const snapP = s.waitFor<Extract<ServerMessage, { type: "SNAPSHOT" }>>(
+        (m) => m.type === "SNAPSHOT",
+      );
+      s.send({ type: "SPECTATE_ROOM", roomCode: created.roomCode });
+      const specJoined = await specJoinedP;
+      expect(specJoined.roomCode).toBe(created.roomCode);
+      expect(specJoined.spectatorCount).toBe(i + 1);
+      const snap = await snapP;
+      expect(snap.fighters).toHaveLength(2);
+      spectators.push(s);
+    }
+
+    // 7th spectator must be rejected with ROOM_FULL
+    const s7 = new TestWsClient(wsUrl);
+    await s7.open();
+    const capErrP = s7.waitFor<Extract<ServerMessage, { type: "ERROR" }>>(
+      (m) => m.type === "ERROR",
+    );
+    s7.send({ type: "SPECTATE_ROOM", roomCode: created.roomCode });
+    expect((await capErrP).code).toBe("ROOM_FULL");
+    s7.close();
+
+    // Read-only guards on spectator 0
+    const s0 = spectators[0]!;
+    s0.send({ type: "INPUT", input: { ...createNeutralInput(1), attackLight: true } });
+    s0.send({ type: "EMOTE", emoteId: 1 });
+
+    const readyErrP = s0.waitFor<Extract<ServerMessage, { type: "ERROR" }>>(
+      (m) => m.type === "ERROR",
+    );
+    s0.send({ type: "SET_READY", ready: true });
+    expect((await readyErrP).code).toBe("INVALID_ACTION");
+
+    const swapErrP = s0.waitFor<Extract<ServerMessage, { type: "ERROR" }>>(
+      (m) => m.type === "ERROR",
+    );
+    s0.send({ type: "SELECT_WEAPON", weapon: "battle_axe" });
+    expect((await swapErrP).code).toBe("INVALID_ACTION");
+
+    // Verify spectator EMOTE was not broadcast to players
+    expect(c1.messages.filter((m) => m.type === "EMOTE_BROADCAST")).toHaveLength(0);
+
+    // Disconnect all spectators and verify active match + both players remain untouched
+    for (const s of spectators) {
+      s.close();
+    }
+    const roomStateAfterP = c1.waitFor<Extract<ServerMessage, { type: "ROOM_STATE" }>>(
+      (m) => m.type === "ROOM_STATE" && (m.room.spectatorCount ?? 0) === 0,
+    );
+    await roomStateAfterP;
+
+    const room = server.roomManager.getRoom(created.roomCode)!;
+    expect(room.playerCount).toBe(2);
+    expect(room.connectedCount).toBe(2);
+    expect(room.spectatorCount).toBe(0);
+    expect(room.match).not.toBeNull();
+
+    c1.close();
+    c2.close();
+  });
 });

@@ -164,6 +164,7 @@ export interface RoomStateSnapshot {
   roundNumber: number;
   players: RoomPlayerInfo[];
   hostId: string;
+  spectatorCount: number;
 }
 
 export function createNeutralInput(seq = 0): PlayerInput {

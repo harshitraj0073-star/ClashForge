@@ -7,6 +7,14 @@ import type { SwingTrailProps } from "./types";
 
 const SEGMENTS = 14;
 const ARC_SPAN = Math.PI * 0.85;
+const LIGHT_SLOT_COLORS = {
+  0: new THREE.Color("#38bdf8"),
+  1: new THREE.Color("#fbbf24"),
+} as const;
+const HEAVY_SLOT_COLORS = {
+  0: new THREE.Color("#f97316"), // Bright orange
+  1: new THREE.Color("#ef4444"), // Bright crimson
+} as const;
 
 /**
  * Procedural tapered curved arc ribbon oriented along the fighter's facing direction
@@ -67,9 +75,15 @@ export function SwingTrail({ slot, stateRef }: SwingTrailProps) {
     mesh.position.set(f.x, 1.05, f.z);
     mesh.rotation.y = -f.facing;
 
+    const isHeavy = f.activeAttack === "heavy";
+    material.color.copy(isHeavy ? HEAVY_SLOT_COLORS[slot] : LIGHT_SLOT_COLORS[slot]);
+    material.opacity = isHeavy ? 0.94 : 0.85;
+
     const isGreatSword = f.weapon === "great_sword";
-    const outerRadius = isGreatSword ? 1.95 : 1.35;
-    const maxWidth = isGreatSword ? 0.54 : 0.3;
+    const isBattleAxe = f.weapon === "battle_axe";
+    const outerRadius = isGreatSword ? 1.95 : isBattleAxe ? 1.65 : 1.35;
+    const baseWidth = isGreatSword ? 0.54 : isBattleAxe ? 0.4 : 0.3;
+    const maxWidth = isHeavy ? baseWidth * 1.25 : baseWidth;
 
     const posAttr = geometry.getAttribute("position") as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
