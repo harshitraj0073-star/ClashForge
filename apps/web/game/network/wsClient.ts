@@ -281,7 +281,12 @@ export class ClashforgeWsClient {
         this.callbacks.onRoomCreated(msg);
         break;
       case "ROOM_JOINED":
+        this.localSlot = msg.slot;
         this.activeRoomCode = msg.roomCode.toUpperCase();
+        if (msg.reconnected) {
+          this.snapshotBuffer.length = 0;
+          this.predictor.reset();
+        }
         if (typeof window !== "undefined") {
           window.sessionStorage.setItem(tokenKey(msg.roomCode), msg.reconnectToken);
         }

@@ -34,14 +34,21 @@ function FighterHitDebug({
   const groupRef = useRef<THREE.Group>(null);
   const wedgeMeshRef = useRef<THREE.Mesh>(null);
   const wedgeMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const outerWedgeMeshRef = useRef<THREE.Mesh>(null);
+  const outerWedgeMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const geomKeyRef = useRef<string>("");
   const currentGeomRef = useRef<THREE.CircleGeometry | null>(null);
+  const currentOuterGeomRef = useRef<THREE.CircleGeometry | null>(null);
 
   useEffect(() => {
     return () => {
       if (currentGeomRef.current) {
         currentGeomRef.current.dispose();
         currentGeomRef.current = null;
+      }
+      if (currentOuterGeomRef.current) {
+        currentOuterGeomRef.current.dispose();
+        currentOuterGeomRef.current = null;
       }
     };
   }, []);
@@ -51,7 +58,9 @@ function FighterHitDebug({
     const group = groupRef.current;
     const wedgeMesh = wedgeMeshRef.current;
     const wedgeMat = wedgeMatRef.current;
-    if (!group || !wedgeMesh || !wedgeMat) return;
+    const outerWedgeMesh = outerWedgeMeshRef.current;
+    const outerWedgeMat = outerWedgeMatRef.current;
+    if (!group || !wedgeMesh || !wedgeMat || !outerWedgeMesh || !outerWedgeMat) return;
 
     group.position.set(f.x, DEBUG_Y, f.z);
     group.rotation.y = -f.facing;
@@ -62,6 +71,7 @@ function FighterHitDebug({
 
     if ((!isStartup && !isActive) || !attackKind) {
       wedgeMesh.visible = false;
+      outerWedgeMesh.visible = false;
       return;
     }
 
@@ -70,21 +80,37 @@ function FighterHitDebug({
       const spec = getWeaponDefinition(f.weapon).attacks[attackKind];
       const halfArcRad = ((spec.arcDegrees * Math.PI) / 180) * 0.5;
       const nextGeom = new THREE.CircleGeometry(spec.range, 32, -halfArcRad, halfArcRad * 2);
+      const nextOuterGeom = new THREE.CircleGeometry(
+        spec.range + FIGHTER_RADIUS,
+        32,
+        -halfArcRad,
+        halfArcRad * 2,
+      );
       if (currentGeomRef.current) {
         currentGeomRef.current.dispose();
       }
+      if (currentOuterGeomRef.current) {
+        currentOuterGeomRef.current.dispose();
+      }
       currentGeomRef.current = nextGeom;
+      currentOuterGeomRef.current = nextOuterGeom;
       wedgeMesh.geometry = nextGeom;
+      outerWedgeMesh.geometry = nextOuterGeom;
       geomKeyRef.current = key;
     }
 
     wedgeMesh.visible = true;
+    outerWedgeMesh.visible = true;
     if (isActive) {
       wedgeMat.color.copy(SLOT_ACTIVE_WEDGE_COLORS[slot]);
       wedgeMat.opacity = 0.52;
+      outerWedgeMat.color.copy(SLOT_ACTIVE_WEDGE_COLORS[slot]);
+      outerWedgeMat.opacity = 0.2;
     } else {
       wedgeMat.color.copy(STARTUP_WEDGE_COLOR);
       wedgeMat.opacity = 0.35;
+      outerWedgeMat.color.copy(STARTUP_WEDGE_COLOR);
+      outerWedgeMat.opacity = 0.14;
     }
   });
 
@@ -102,7 +128,19 @@ function FighterHitDebug({
         />
       </mesh>
 
-      {/* Attack hit-sector floor wedge (centered on +X, rotated flat into XZ) */}
+      {/* Outer effective target-center hit boundary (spec.range + FIGHTER_RADIUS) */}
+      <mesh ref={outerWedgeMeshRef} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={10}>
+        <meshBasicMaterial
+          ref={outerWedgeMatRef}
+          color="#f59e0b"
+          transparent
+          opacity={0.14}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Inner actual weapon reach wedge (spec.range) */}
       <mesh ref={wedgeMeshRef} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={11}>
         <meshBasicMaterial
           ref={wedgeMatRef}

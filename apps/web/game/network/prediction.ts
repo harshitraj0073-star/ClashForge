@@ -21,6 +21,7 @@ import type { CharacterClassId, FighterActionState, FighterState, PlayerInput, W
 export const MAX_PENDING_INPUTS = 120;
 export const RECONCILE_SNAP_THRESHOLD_M = 1.2;
 const VISUAL_ERROR_DECAY_RATE = 14;
+const FRICTION_PER_SEC = 12; // matches packages/shared/src/simulation/engine.ts
 
 export interface PendingInputCommand {
   seq: number;
@@ -297,6 +298,11 @@ export class ClientPredictor {
       } else if (f.action === "MOVE" && Math.hypot(move.x, move.z) <= 0.05) {
         f.action = "IDLE";
       }
+    } else if (f.action !== "DODGE") {
+      // Apply friction to knockback / attack drift (matches engine.ts)
+      const damp = Math.max(0, 1 - FRICTION_PER_SEC * dtSec);
+      f.vx *= damp;
+      f.vz *= damp;
     }
 
     let nextX = f.x + f.vx * dtSec;

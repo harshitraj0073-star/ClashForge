@@ -16,6 +16,8 @@ import {
   RECONCILE_SNAP_THRESHOLD_M,
 } from "../prediction";
 
+const FRICTION_PER_SEC = 12; // matches packages/shared/src/simulation/engine.ts
+
 function makeFighter(overrides: Partial<FighterState> = {}): FighterState {
   return {
     id: "p1",
@@ -217,4 +219,49 @@ test("does NOT predict dash on input.skill for Vanguard or Juggernaut", () => {
     assert.equal(afterSkill.x, 0, `${classId} should not dash on skill`);
     assert.equal(afterSkill.z, 0, `${classId} should not dash on skill`);
   }
+});
+
+test("reset() after high-seq predictions clears queue so seq=1 predicts cleanly", () => {
+  const predictor = new ClientPredictor();
+  predictor.reconcile(makeFighter({ x: 0, z: 0, lastProcessedInputSeq: 500 }));
+  predictor.recordAndStep(makeInput(501, 1, 0), FIXED_DT_MS);
+  predictor.recordAndStep(makeInput(502, 1, 0), FIXED_DT_MS);
+  assert.equal(predictor.getPendingCount(), 2);
+
+  predictor.reset();
+  assert.equal(predictor.getPendingCount(), 0);
+  assert.equal(predictor.getLastAckSeq(), 0);
+
+  predictor.reconcile(makeFighter({ x: 0, z: 0, lastProcessedInputSeq: 0 }));
+  const pose = predictor.recordAndStep(makeInput(1, 1, 0), FIXED_DT_MS);
+  assert.ok(pose);
+  assert.ok(pose.x > 0, `expected forward movement on seq=1 after reset, got ${pose.x}`);
+  assert.equal(predictor.getPendingCount(), 1);
+});
+
+test("applies FRICTION_PER_SEC dampening during locked attacking states", () => {
+  const predictor = new ClientPredictor();
+  const initialVx = 4.0;
+  predictor.reconcile(
+    makeFighter({
+      x: 0,
+      z: 0,
+      vx: initialVx,
+      vz: 0,
+      action: "ATTACK_STARTUP",
+      actionTimerMs: 0,
+      actionDurationMs: 200,
+      activeAttack: "light",
+    }),
+  );
+
+  const pose = predictor.recordAndStep(makeInput(1, 0, 0), FIXED_DT_MS);
+  assert.ok(pose);
+  const dtSec = FIXED_DT_MS / 1000;
+  const expectedDampedVx = initialVx * Math.max(0, 1 - FRICTION_PER_SEC * dtSec);
+  const expectedX = expectedDampedVx * dtSec;
+  assert.ok(
+    Math.abs(pose.x - expectedX) < 1e-5,
+    `expected damped x ~ ${expectedX}, got ${pose.x}`,
+  );
 });
