@@ -1,6 +1,15 @@
 "use client";
 
-import React, { Component, Suspense, useEffect, useMemo, useRef } from "react";
+import React, {
+  Component,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -55,6 +64,7 @@ const MAX_CAMERA_Z = 6.8;
 interface LobbyKnightInternalProps extends LobbyHeroSceneProps {
   yawRef: React.MutableRefObject<number>;
   userRotatedRef: React.MutableRefObject<boolean>;
+  onReady?: () => void;
 }
 
 interface BoundaryProps {
@@ -132,6 +142,7 @@ function LobbyKnight({
   classId = "vanguard",
   yawRef,
   userRotatedRef,
+  onReady,
 }: LobbyKnightInternalProps) {
   const turntableRef = useRef<Group>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -193,6 +204,10 @@ function LobbyKnight({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knightRoot, fighterGltf.animations]);
+
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
 
   // Smoothly cross-fade idle clip when weapon changes
   useEffect(() => {
@@ -310,6 +325,59 @@ export function LobbyHeroScene({ weapon, heraldryColor, classId = "vanguard" }: 
   const userRotatedRef = useRef<boolean>(false);
   const zoomRef = useRef<number>(DEFAULT_CAMERA_Z);
   const dragRef = useRef<{ active: boolean; lastX: number }>({ active: false, lastX: 0 });
+  const [displayedClassId, setDisplayedClassId] = useState<CharacterClassId>(classId);
+  const [isPending, startTransition] = useTransition();
+  const [initialReady, setInitialReady] = useState(false);
+
+  const handleReady = useCallback(() => {
+    setInitialReady(true);
+  }, []);
+
+  // Transition class changes so <Suspense> keeps the current knight visible until the next GLB resolves
+  useEffect(() => {
+    if (classId === displayedClassId) return;
+    startTransition(() => {
+      setDisplayedClassId(classId);
+    });
+  }, [classId, displayedClassId]);
+
+  // Idle-preload remaining class & weapon GLBs in the background after initial mount
+  useEffect(() => {
+    const activeClassUrl = CLASS_MODEL_URLS[classId];
+    const activeWeaponUrl = WEAPON_MODEL_URLS[weapon];
+    const remainingUrls = [
+      ...Object.values(CLASS_MODEL_URLS).filter((url) => url !== activeClassUrl),
+      ...Object.values(WEAPON_MODEL_URLS).filter((url) => url !== activeWeaponUrl),
+    ];
+
+    let cancelled = false;
+    const preloadRemaining = () => {
+      if (cancelled) return;
+      for (const url of remainingUrls) {
+        useGLTF.preload(url);
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(preloadRemaining, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(preloadRemaining, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { active: true, lastX: e.clientX };
@@ -354,7 +422,7 @@ export function LobbyHeroScene({ weapon, heraldryColor, classId = "vanguard" }: 
   return (
     <LobbyCanvasErrorBoundary fallback={fallback}>
       <div
-        className="h-full w-full cursor-grab select-none bg-[#c7d8e8] active:cursor-grabbing"
+        className="relative h-full w-full cursor-grab select-none bg-[#c7d8e8] active:cursor-grabbing"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -423,15 +491,24 @@ export function LobbyHeroScene({ weapon, heraldryColor, classId = "vanguard" }: 
           <SunlitPedestal />
           <Suspense fallback={null}>
             <LobbyKnight
-              key={classId}
+              key={displayedClassId}
               weapon={weapon}
               heraldryColor={heraldryColor}
-              classId={classId}
+              classId={displayedClassId}
               yawRef={yawRef}
               userRotatedRef={userRotatedRef}
+              onReady={handleReady}
             />
           </Suspense>
         </Canvas>
+        {(!initialReady || isPending) && (
+          <div className="pointer-events-none fixed inset-x-0 bottom-24 z-10 flex justify-center">
+            <div className="flex items-center gap-2 rounded-full border border-amber-900/20 bg-[#f6efe2]/85 px-3.5 py-1.5 text-xs font-medium text-amber-950 shadow-sm backdrop-blur-sm">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-900/25 border-t-amber-800" />
+              <span>{initialReady ? "Switching fighter…" : "Loading fighter…"}</span>
+            </div>
+          </div>
+        )}
       </div>
     </LobbyCanvasErrorBoundary>
   );
