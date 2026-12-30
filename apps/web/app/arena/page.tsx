@@ -149,7 +149,9 @@ function ArenaContent() {
       : settings.locker.defaultClass;
   const arenaParam = searchParams.get("arena");
   const [arenaId, setArenaId] = useState<ArenaId>(
-    arenaParam === "frostfall_citadel" ? "frostfall_citadel" : "colosseum",
+    arenaParam === "frostfall_citadel" || arenaParam === "infernal_forge"
+      ? arenaParam
+      : "colosseum",
   );
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1048,6 +1050,7 @@ function ArenaContent() {
           [
             { id: "colosseum", label: "Colosseum" },
             { id: "frostfall_citadel", label: "Frostfall" },
+            { id: "infernal_forge", label: "Infernal Forge" },
           ] as const
         ).map((a) => (
           <button

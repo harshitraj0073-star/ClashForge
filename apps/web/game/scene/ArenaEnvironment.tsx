@@ -271,17 +271,113 @@ function AuroraRibbon() {
   );
 }
 
+const TOTAL_FORGE_EMBERS = 140;
+const INFERNAL_HIDDEN_ARCHES = new Set([
+  "if_overhead_arch_2",
+  "if_overhead_arch_3",
+  "if_overhead_arch_4",
+  "if_overhead_arch_5",
+  "if_overhead_arch_6",
+]);
+
+/**
+ * Rising volcanic ember sparks around the outer Infernal Forge perimeter (r > 5.5m)
+ * so the central duel circle stays crystal clear. Zero per-frame allocations.
+ */
+function ForgeEmbers({ scale }: { scale: number }) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const geom = useMemo(() => new THREE.OctahedronGeometry(0.036, 0), []);
+  const mat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: "#fb923c",
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+      }),
+    [],
+  );
+
+  const seeds = useMemo(() => {
+    const arr: Array<{ x: number; z: number; phase: number; speed: number; swirl: number; size: number }> = [];
+    for (let i = 0; i < TOTAL_FORGE_EMBERS; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const u = (i * 0.6180339) % 1;
+      const r = (5.8 + Math.sqrt(u) * 7.8) * scale;
+      arr.push({
+        x: Math.cos(ang) * r,
+        z: Math.sin(ang) * r,
+        phase: (i * 0.23) % 1,
+        speed: 0.14 + (i % 7) * 0.025,
+        swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + (i % 5) * 0.22),
+        size: 0.65 + (i % 4) * 0.25,
+      });
+    }
+    return arr;
+  }, [scale]);
+
+  useEffect(() => {
+    return () => {
+      geom.dispose();
+      mat.dispose();
+    };
+  }, [geom, mat]);
+
+  useFrame((state) => {
+    const inst = meshRef.current;
+    if (!inst) return;
+    const t = state.clock.elapsedTime;
+    for (let i = 0; i < TOTAL_FORGE_EMBERS; i++) {
+      const s = seeds[i]!;
+      const life = (t * s.speed + s.phase) % 1;
+      const y = (-0.6 + life * 9.5) * scale;
+      const angle = t * s.swirl + s.phase * 6.28;
+      const driftR = 0.28 + life * 0.55;
+      dummy.position.set(s.x + Math.cos(angle) * driftR, y, s.z + Math.sin(angle) * driftR);
+      dummy.scale.setScalar(Math.max(0.001, s.size * Math.sin(life * Math.PI)));
+      dummy.rotation.set(t * 1.8 + i, t * 1.2, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geom, mat, TOTAL_FORGE_EMBERS]}
+      frustumCulled={false}
+      name="arena_forge_ember_particles"
+    />
+  );
+}
+
 function BlenderArenaMesh({ radius, config }: { radius: number; config: ArenaConfig }) {
   const { scene } = useGLTF(config.modelUrl);
   const crystalMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const furnaceMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const lavaMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
 
   const clonedScene = useMemo(() => {
     const clone = scene.clone(true);
     const crystals: THREE.MeshStandardMaterial[] = [];
+    const furnaces: THREE.MeshStandardMaterial[] = [];
+    const lavas: THREE.MeshStandardMaterial[] = [];
+    const isInfernal = config.id === "infernal_forge";
+
     clone.traverse((child) => {
       if ((child as Mesh).isMesh) {
         const mesh = child as Mesh;
         const name = mesh.name.toLowerCase();
+        const parentName = (mesh.parent?.name ?? "").toLowerCase();
+
+        // Camera occlusion guard: hide center overhead arch slabs on Infernal Forge
+        if (isInfernal && (INFERNAL_HIDDEN_ARCHES.has(name) || INFERNAL_HIDDEN_ARCHES.has(parentName))) {
+          mesh.visible = false;
+          return;
+        }
+
         const isNoCast =
           name.includes("ember") ||
           name.includes("rim") ||
@@ -290,21 +386,47 @@ function BlenderArenaMesh({ radius, config }: { radius: number; config: ArenaCon
         mesh.receiveShadow = !name.includes("ember");
         mesh.castShadow = !isNoCast;
         const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
-        if (mat && mat.name?.toLowerCase().includes("mat_ice_crystal")) {
+        const matName = mat?.name?.toLowerCase() ?? "";
+        if (mat && matName.includes("mat_ice_crystal")) {
           crystals.push(mat);
+        } else if (mat && matName.includes("mat_furnace_glow")) {
+          furnaces.push(mat);
+        } else if (mat && matName.includes("mat_lava_flow")) {
+          lavas.push(mat);
         }
       }
     });
     crystalMatsRef.current = crystals;
+    furnaceMatsRef.current = furnaces;
+    lavaMatsRef.current = lavas;
     return clone;
-  }, [scene]);
+  }, [scene, config.id]);
 
   useFrame((state) => {
+    const t = state.clock.elapsedTime;
     const crystals = crystalMatsRef.current;
-    if (crystals.length === 0) return;
-    const pulse = 1.15 + Math.sin(state.clock.elapsedTime * 1.6) * 0.35;
-    for (let i = 0; i < crystals.length; i++) {
-      crystals[i]!.emissiveIntensity = pulse;
+    if (crystals.length > 0) {
+      const pulse = 1.15 + Math.sin(t * 1.6) * 0.35;
+      for (let i = 0; i < crystals.length; i++) {
+        crystals[i]!.emissiveIntensity = pulse;
+      }
+    }
+    const furnaces = furnaceMatsRef.current;
+    if (furnaces.length > 0) {
+      // Periodic furnace ignition pulse (visual-only)
+      const base = Math.sin(t * 0.9);
+      const ignition = Math.pow(Math.max(0, base), 4);
+      const intensity = 1.05 + ignition * 0.85;
+      for (let i = 0; i < furnaces.length; i++) {
+        furnaces[i]!.emissiveIntensity = intensity;
+      }
+    }
+    const lavas = lavaMatsRef.current;
+    if (lavas.length > 0) {
+      const swell = 1.1 + Math.sin(t * 0.55) * 0.25;
+      for (let i = 0; i < lavas.length; i++) {
+        lavas[i]!.emissiveIntensity = swell;
+      }
     }
   });
 
@@ -317,7 +439,8 @@ function BlenderArenaMesh({ radius, config }: { radius: number; config: ArenaCon
         name="arena_blender_glb"
         scale={[scale, scale, scale]}
       />
-      {config.vfx.enabled && config.vfx.type === "embers" && <BrazierEmbers scale={scale} />}
+      {config.vfx.enabled && config.id === "colosseum" && <BrazierEmbers scale={scale} />}
+      {config.vfx.enabled && config.id === "infernal_forge" && <ForgeEmbers scale={scale} />}
       {config.vfx.enabled && config.vfx.type === "snow" && (
         <>
           <SnowParticles scale={scale} />
@@ -380,6 +503,41 @@ export function ArenaEnvironment({
               intensity={0.55}
               color="#f59e0b"
               position={[-10, 5, -10]}
+              scale={[14, 8, 1]}
+              target={[0, 1, 0]}
+            />
+          </>
+        ) : config.id === "infernal_forge" ? (
+          <>
+            <Lightformer
+              form="rect"
+              intensity={2.3}
+              color="#ffddb5"
+              position={[8, 12, 8]}
+              scale={[16, 16, 1]}
+              target={[0, 0, 0]}
+            />
+            <Lightformer
+              form="ring"
+              intensity={1.15}
+              color="#fdba74"
+              position={[0, 14, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
+              scale={22}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.65}
+              color="#f97316"
+              position={[0, -6, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              scale={[26, 26, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.1}
+              color="#94a3b8"
+              position={[-10, 6, -10]}
               scale={[14, 8, 1]}
               target={[0, 1, 0]}
             />
