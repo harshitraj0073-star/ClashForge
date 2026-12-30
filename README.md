@@ -1,7 +1,8 @@
 # ⚔️ ClashForge
 
 > **Zero-login, instant-link 1v1 3D medieval arena duels — straight in your browser.**  
-> Pick your class, customize your weapon & heraldry in the sunlit 360° 3D lobby, and settle it with steel, axe, greatsword, or armored fists in a golden-hour sandstone colosseum.
+> Pick your class, customize your weapon & heraldry in the sunlit 360° 3D lobby, and settle it with steel, axe, greatsword, or armored fists in a golden-hour sandstone colosseum.  
+> **Play Live:** https://clashforge.harshit-raj-007-3.workers.dev · **Training Dojo:** https://clashforge.harshit-raj-007-3.workers.dev/arena?mode=training
 
 ![ClashForge Sunlit Sandstone Arena (Baked AO)](blender/renders/phase3_arena_hero.png)
 
