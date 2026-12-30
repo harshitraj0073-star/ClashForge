@@ -35,6 +35,7 @@ export interface RoomMember {
   reconnectToken: string;
   disconnectedAtMs: number | null;
   lastInput: PlayerInput;
+  hasAcceptedInput: boolean;
   pendingLight: boolean;
   pendingHeavy: boolean;
   pendingDodge: boolean;
@@ -91,6 +92,7 @@ export class Room {
       reconnectToken: hostToken,
       disconnectedAtMs: null,
       lastInput: createNeutralInput(0),
+      hasAcceptedInput: false,
       pendingLight: false,
       pendingHeavy: false,
       pendingDodge: false,
@@ -156,6 +158,7 @@ export class Room {
       reconnectToken,
       disconnectedAtMs: null,
       lastInput: createNeutralInput(0),
+      hasAcceptedInput: false,
       pendingLight: false,
       pendingHeavy: false,
       pendingDodge: false,
@@ -174,7 +177,14 @@ export class Room {
     m.connected = true;
     m.disconnectedAtMs = null;
     m.lastInput = createNeutralInput(0); // a reloaded tab restarts seq at 0
+    m.hasAcceptedInput = false;
     this.clearPendingInputs(m);
+    if (this.match) {
+      const fighter = this.match.fighters[m.slot];
+      if (fighter) {
+        fighter.lastProcessedInputSeq = 0;
+      }
+    }
     m.lastSeenMs = nowMs;
     this.lastActivityMs = nowMs;
     this.broadcast({ type: "PLAYER_RECONNECTED", playerId });
@@ -328,7 +338,8 @@ export class Room {
   public submitInput(playerId: string, input: PlayerInput, nowMs = Date.now()): void {
     const m = this.members.get(playerId);
     if (!m) return;
-    if (input.seq < m.lastInput.seq) return;
+    if (m.hasAcceptedInput && input.seq <= m.lastInput.seq) return;
+    m.hasAcceptedInput = true;
     // Latch one-shot edge triggers so a later packet before the next tick cannot erase them.
     m.pendingLight = m.pendingLight || input.attackLight;
     m.pendingHeavy = m.pendingHeavy || input.attackHeavy;

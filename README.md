@@ -88,7 +88,7 @@ Requires **Node.js 20+** and **pnpm**.
 # Install dependencies
 pnpm install
 
-# Run shared unit (20) + server integration (8) tests
+# Run shared unit (20) + server (13) + web prediction (7) tests
 pnpm test
 
 # Start the authoritative 30 Hz WebSocket server + Next.js client
