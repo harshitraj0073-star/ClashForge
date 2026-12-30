@@ -9,6 +9,7 @@ import { CombatVfx } from "@/game/scene/CombatVfx";
 import { DuelCamera } from "@/game/scene/DuelCamera";
 import type { CameraMode } from "@/game/scene/DuelCamera";
 import { FighterMesh } from "@/game/scene/FighterMesh";
+import { HitSectorDebug } from "@/game/scene/HitSectorDebug";
 import { SwingTrail } from "@/game/scene/SwingTrail";
 import type { CombatVfxEvent } from "@/game/scene/types";
 import type { ShadowQuality } from "@/lib/settingsStore";
@@ -26,6 +27,7 @@ interface SceneContentProps {
   fov?: number;
   slot0Color?: string;
   slot1Color?: string;
+  showHitDebug?: boolean;
   onFrame?: (deltaSec: number) => void;
 }
 
@@ -53,6 +55,7 @@ function SceneContent({
   fov = 48,
   slot0Color,
   slot1Color,
+  showHitDebug = false,
   onFrame,
 }: SceneContentProps) {
   useFrame((_state, delta) => {
@@ -74,6 +77,7 @@ function SceneContent({
       <FighterMesh slot={1} stateRef={f1Ref} hitStopRef={hitStopRef} teamColor={slot1Color} />
       <SwingTrail slot={0} stateRef={f0Ref} />
       <SwingTrail slot={1} stateRef={f1Ref} />
+      {showHitDebug && <HitSectorDebug f0Ref={f0Ref} f1Ref={f1Ref} />}
       <CombatVfx eventsRef={vfxEventsRef} />
       <DuelCamera
         f0Ref={f0Ref}

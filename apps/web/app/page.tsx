@@ -220,6 +220,16 @@ function LandingContent() {
               PLAY BOT <ArrowRight className="h-4 w-4" />
             </button>
 
+            <button
+              type="button"
+              onClick={() =>
+                router.push(`/arena?mode=training&class=${settings.locker.defaultClass}`)
+              }
+              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-900/25 bg-white/75 px-4 py-2 text-xs font-black tracking-wider text-stone-900 uppercase transition hover:bg-white"
+            >
+              TRAINING DOJO <ArrowRight className="h-3.5 w-3.5 text-amber-700" />
+            </button>
+
             <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-900/10 bg-white/60 px-3 py-2 text-[11px]">
               <span className="font-semibold text-stone-600">Equipped</span>
               <button

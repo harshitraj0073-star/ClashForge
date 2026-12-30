@@ -22,6 +22,7 @@ import {
   applyWeaponSwap,
   createFighter,
   createMatchState,
+  createNeutralInput,
   getCharacterClass,
   getWeaponDefinition,
   isValidRoomCode,
@@ -49,6 +50,8 @@ import { QUICK_EMOTES, QuickEmoteBar } from "@/components/hud/QuickEmoteBar";
 import { ReconnectBanner } from "@/components/hud/ReconnectBanner";
 import type { ReconnectState } from "@/components/hud/ReconnectBanner";
 import { SettingsDrawer } from "@/components/hud/SettingsDrawer";
+import { TrainingPanel } from "@/components/hud/TrainingPanel";
+import type { TrainingDummyMode } from "@/components/hud/TrainingPanel";
 import { combatAudio } from "@/game/audio/combatAudio";
 import { InputManager } from "@/game/input/inputManager";
 import {
@@ -131,7 +134,8 @@ function ArenaContent() {
   const modeParam = searchParams.get("mode");
   const roomParam = searchParams.get("room");
   const diffParam = (searchParams.get("difficulty") as Difficulty) || "medium";
-  const isBotMode = modeParam === "bot" || (!roomParam && modeParam !== "create");
+  const isTrainingMode = modeParam === "training";
+  const isBotMode = modeParam === "bot" || isTrainingMode || (!roomParam && modeParam !== "create");
   const difficulty: Difficulty =
     diffParam === "easy" || diffParam === "hard" ? diffParam : "medium";
 
@@ -196,6 +200,23 @@ function ArenaContent() {
   const settingsOpenRef = useRef(false);
   const emoteOpenRef = useRef(false);
   const [botWeaponMode, setBotWeaponMode] = useState<"match" | WeaponId>("match");
+  const botWeaponModeRef = useRef<"match" | WeaponId>("match");
+  const [trainingClassId, setTrainingClassId] = useState<CharacterClassId>(initialClassId);
+  const trainingClassRef = useRef<CharacterClassId>(initialClassId);
+  const selectedWeaponRef = useRef<WeaponId>(selectedWeapon);
+  const [showHitDebug, setShowHitDebug] = useState(false);
+  const [dummyMode, setDummyMode] = useState<TrainingDummyMode>("parry_drill");
+  const dummyModeRef = useRef<TrainingDummyMode>("parry_drill");
+  const [autoRefill, setAutoRefill] = useState(true);
+  const autoRefillRef = useRef(true);
+  const [trainingFeedback, setTrainingFeedback] = useState<string | null>(null);
+  const [trainingPlayerAction, setTrainingPlayerAction] = useState<string>("IDLE");
+  const [trainingDummyAction, setTrainingDummyAction] = useState<string>("IDLE");
+  const trainingPlayerActionRef = useRef<string>("IDLE");
+  const trainingDummyActionRef = useRef<string>("IDLE");
+  const trainingBotSeqRef = useRef(0);
+  const parryDrillTimerRef = useRef(0);
+  const lastDamageAtRef = useRef(0);
   const [callout, setCallout] = useState<Callout | null>(null);
   const [opponentEmote, setOpponentEmote] = useState<{
     seq: number;
@@ -222,6 +243,26 @@ function ArenaContent() {
   useEffect(() => {
     emoteOpenRef.current = emoteOpen;
   }, [emoteOpen]);
+
+  useEffect(() => {
+    botWeaponModeRef.current = botWeaponMode;
+  }, [botWeaponMode]);
+
+  useEffect(() => {
+    selectedWeaponRef.current = selectedWeapon;
+  }, [selectedWeapon]);
+
+  useEffect(() => {
+    trainingClassRef.current = trainingClassId;
+  }, [trainingClassId]);
+
+  useEffect(() => {
+    dummyModeRef.current = dummyMode;
+  }, [dummyMode]);
+
+  useEffect(() => {
+    autoRefillRef.current = autoRefill;
+  }, [autoRefill]);
 
   useEffect(() => {
     combatAudio.setMix(settings.audio);
@@ -283,6 +324,7 @@ function ArenaContent() {
     if (event.type === "PARRY") {
       hitStopRef.current = 0.068;
       shakeRef.current = 0.85;
+      setTrainingFeedback("PARRY!");
       calloutSeqRef.current += 1;
       setCallout({
         id: calloutSeqRef.current,
@@ -292,6 +334,7 @@ function ArenaContent() {
     } else if (event.type === "GUARD_BREAK") {
       hitStopRef.current = 0.072;
       shakeRef.current = 1.1;
+      setTrainingFeedback("GUARD BREAK!");
       calloutSeqRef.current += 1;
       setCallout({
         id: calloutSeqRef.current,
@@ -301,8 +344,11 @@ function ArenaContent() {
     } else if (event.type === "HIT") {
       hitStopRef.current = isHeavy ? 0.06 : 0.042;
       shakeRef.current = isHeavy ? 0.72 : 0.38;
+      lastDamageAtRef.current = performance.now();
+      setTrainingFeedback(isHeavy ? "HEAVY HIT" : "LIGHT HIT");
     } else if (event.type === "BLOCKED") {
       shakeRef.current = 0.22;
+      setTrainingFeedback("BLOCKED");
       calloutSeqRef.current += 1;
       setCallout({
         id: calloutSeqRef.current,
@@ -374,7 +420,36 @@ function ArenaContent() {
         ? prev
         : next,
     );
-  }, []);
+    if (isTrainingMode) {
+      if (trainingPlayerActionRef.current !== f0.action) {
+        trainingPlayerActionRef.current = f0.action;
+        setTrainingPlayerAction(f0.action);
+      }
+      if (trainingDummyActionRef.current !== f1.action) {
+        trainingDummyActionRef.current = f1.action;
+        setTrainingDummyAction(f1.action);
+      }
+    }
+  }, [isTrainingMode]);
+
+  const handleTrainingReset = useCallback(() => {
+    botRef.current.reset();
+    parryDrillTimerRef.current = 0;
+    lastDamageAtRef.current = 0;
+    const weapon = selectedWeaponRef.current;
+    const botWeapon: WeaponId =
+      botWeaponModeRef.current === "match" ? weapon : botWeaponModeRef.current;
+    const base = startMatch(
+      createMatchState("human", weapon, "bot", botWeapon, trainingClassRef.current, "vanguard"),
+    );
+    const active: MatchState = { ...base, phase: "ACTIVE", phaseTimerMs: 75_000 };
+    localMatchRef.current = active;
+    prevLocalMatchRef.current = active;
+    f0Ref.current = active.fighters[0];
+    f1Ref.current = active.fighters[1];
+    setTrainingFeedback(null);
+    syncHudFromMatch(active);
+  }, [syncHudFromMatch]);
 
   // InputManager & audio unlock lifecycle
   useEffect(() => {
@@ -400,6 +475,15 @@ function ArenaContent() {
       if (settingsOpenRef.current || emoteOpenRef.current) return;
       if (matchesKeybind(e.code, getSettingsSnapshot().keybinds.camera)) {
         setCameraMode((prev) => (prev === "third_person" ? "classic" : "third_person"));
+        return;
+      }
+      if (e.code === "KeyH") {
+        setShowHitDebug((prev) => !prev);
+        return;
+      }
+      if (e.code === "KeyR" && isTrainingMode) {
+        e.preventDefault();
+        handleTrainingReset();
       }
     };
     window.addEventListener("pointerdown", unlockAudio, { once: true });
@@ -413,7 +497,7 @@ function ArenaContent() {
       mgr.dispose();
       inputMgrRef.current = null;
     };
-  }, []);
+  }, [isTrainingMode, handleTrainingReset]);
 
   // Countdown tick & GO audio cues
   useEffect(() => {
@@ -443,7 +527,12 @@ function ArenaContent() {
         ? classParam
         : getSettingsSnapshot().locker.defaultClass;
     const botWeapon: WeaponId = chosenWeapon === "great_sword" ? "sword_shield" : "great_sword";
-    const fresh = startMatch(createMatchState("human", chosenWeapon, "bot", botWeapon, chosenClass, "vanguard"));
+    const started = startMatch(createMatchState("human", chosenWeapon, "bot", botWeapon, chosenClass, "vanguard"));
+    const fresh: MatchState = isTrainingMode
+      ? { ...started, phase: "ACTIVE", phaseTimerMs: 75_000 }
+      : started;
+    setTrainingClassId(chosenClass);
+    trainingClassRef.current = chosenClass;
     localMatchRef.current = fresh;
     prevLocalMatchRef.current = fresh;
     f0Ref.current = fresh.fighters[0];
@@ -623,13 +712,81 @@ function ArenaContent() {
           steps += 1;
           prevLocalMatchRef.current = localMatchRef.current;
           const humanInput = toWorldInput(mgr.sample());
-          const botInput = botRef.current.computeInput(localMatchRef.current, "bot", FIXED_DT_MS);
+          let botInput: ReturnType<AiPracticeBot["computeInput"]>;
+          if (isTrainingMode) {
+            trainingBotSeqRef.current += 1;
+            const seq = trainingBotSeqRef.current;
+            const mode = dummyModeRef.current;
+            if (mode === "idle") {
+              botInput = createNeutralInput(seq);
+            } else if (mode === "block") {
+              botInput = { ...createNeutralInput(seq), blockHeld: true };
+            } else if (mode === "parry_drill") {
+              const p0 = localMatchRef.current.fighters[0];
+              const p1 = localMatchRef.current.fighters[1];
+              const dx = p0.x - p1.x;
+              const dz = p0.z - p1.z;
+              const dist = Math.hypot(dx, dz);
+              const oppLightRange = getWeaponDefinition(p1.weapon).attacks.light.range;
+              if (dist > oppLightRange + 0.15 && dist > 1e-4) {
+                parryDrillTimerRef.current = Math.min(parryDrillTimerRef.current, 1200);
+                botInput = {
+                  ...createNeutralInput(seq),
+                  moveX: dx / dist,
+                  moveZ: dz / dist,
+                };
+              } else {
+                parryDrillTimerRef.current += FIXED_DT_MS;
+                const shouldSwing = parryDrillTimerRef.current >= 1600;
+                if (shouldSwing) parryDrillTimerRef.current = 0;
+                botInput = {
+                  ...createNeutralInput(seq),
+                  attackLight: shouldSwing,
+                };
+              }
+            } else {
+              botInput = botRef.current.computeInput(localMatchRef.current, "bot", FIXED_DT_MS);
+            }
+          } else {
+            botInput = botRef.current.computeInput(localMatchRef.current, "bot", FIXED_DT_MS);
+          }
           const result = stepMatch(
             localMatchRef.current,
             { human: humanInput, bot: botInput },
             FIXED_DT_MS,
           );
-          localMatchRef.current = result.nextState;
+          let nextState = result.nextState;
+          if (isTrainingMode) {
+            const nowMs = performance.now();
+            const shouldIdleRefill = autoRefillRef.current && nowMs - lastDamageAtRef.current > 2000;
+            const fighters = nextState.fighters.map((f) => {
+              if (autoRefillRef.current && (f.hp <= 0 || f.action === "KO")) {
+                return {
+                  ...f,
+                  hp: f.maxHp,
+                  stamina: f.maxStamina,
+                  action: "IDLE" as const,
+                  actionTimerMs: 0,
+                  actionDurationMs: 0,
+                };
+              }
+              if (
+                shouldIdleRefill &&
+                (f.hp < f.maxHp || f.stamina < f.maxStamina) &&
+                (f.action === "IDLE" || f.action === "MOVE" || f.action === "BLOCK")
+              ) {
+                return { ...f, hp: f.maxHp, stamina: f.maxStamina };
+              }
+              return f;
+            }) as [FighterState, FighterState];
+            nextState = {
+              ...nextState,
+              phase: "ACTIVE",
+              phaseTimerMs: 75_000,
+              fighters,
+            };
+          }
+          localMatchRef.current = nextState;
           for (const ev of result.events) {
             triggerCombatFeedback(ev);
           }
@@ -676,7 +833,7 @@ function ArenaContent() {
         }
       }
     },
-    [isBotMode, syncHudFromMatch, triggerCombatFeedback],
+    [isBotMode, isTrainingMode, syncHudFromMatch, triggerCombatFeedback],
   );
 
   const resolveBotWeapon = (humanWeapon: WeaponId, mode: "match" | WeaponId): WeaponId =>
@@ -708,6 +865,21 @@ function ArenaContent() {
       f1Ref.current = next.fighters[1];
       syncHudFromMatch(next);
     }
+  };
+
+  const handleSelectTrainingClass = (cls: CharacterClassId) => {
+    setTrainingClassId(cls);
+    trainingClassRef.current = cls;
+    if (!isTrainingMode) return;
+    const weapon = selectedWeaponRef.current;
+    const botWeapon = resolveBotWeapon(weapon, botWeaponModeRef.current);
+    const base = startMatch(createMatchState("human", weapon, "bot", botWeapon, cls, "vanguard"));
+    const active: MatchState = { ...base, phase: "ACTIVE", phaseTimerMs: 75_000 };
+    localMatchRef.current = active;
+    prevLocalMatchRef.current = active;
+    f0Ref.current = active.fighters[0];
+    f1Ref.current = active.fighters[1];
+    syncHudFromMatch(active);
   };
 
   const handleToggleReady = () => {
@@ -799,6 +971,7 @@ function ArenaContent() {
         fov={settings.video.fov}
         slot0Color={slot0Color}
         slot1Color={slot1Color}
+        showHitDebug={showHitDebug}
         onFrame={handleSceneFrame}
       />
 
@@ -1252,6 +1425,26 @@ function ArenaContent() {
             <span className="text-white">{opponentEmote.label}</span>
           </div>
         </div>
+      )}
+
+      {/* Training Dojo Panel */}
+      {isTrainingMode && (
+        <TrainingPanel
+          dummyMode={dummyMode}
+          onDummyModeChange={setDummyMode}
+          autoRefill={autoRefill}
+          onToggleAutoRefill={() => setAutoRefill((prev) => !prev)}
+          showHitDebug={showHitDebug}
+          onToggleHitDebug={() => setShowHitDebug((prev) => !prev)}
+          onReset={handleTrainingReset}
+          classId={trainingClassId}
+          onSelectClass={handleSelectTrainingClass}
+          weaponId={selectedWeapon}
+          onSelectWeapon={handleSelectWeapon}
+          playerAction={trainingPlayerAction}
+          dummyAction={trainingDummyAction}
+          lastFeedback={trainingFeedback}
+        />
       )}
 
       {/* Quick Emote Bar (Z) & Settings Drawer (Esc) */}
