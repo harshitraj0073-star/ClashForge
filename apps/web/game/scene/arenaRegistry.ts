@@ -1,0 +1,100 @@
+export type ArenaId = "colosseum" | "frostfall_citadel" | "infernal_forge";
+export type ArenaVfxType = "embers" | "snow" | "none";
+
+export interface ArenaConfig {
+  id: ArenaId;
+  label: string;
+  modelUrl: string;
+  available: boolean;
+  background: string;
+  fog: { color: string; near: number; far: number };
+  lighting: {
+    ambientIntensity: number; // hemisphereLight intensity
+    hemiSky: string;
+    hemiGround: string;
+    directionalIntensity: number;
+    directionalColor: string;
+    directionalPos: [number, number, number];
+    rimIntensity: number;
+    rimColor: string;
+  };
+  shadows: boolean;
+  vfx: { type: ArenaVfxType; enabled: boolean };
+}
+
+export const ARENA_REGISTRY: Record<ArenaId, ArenaConfig> = {
+  colosseum: {
+    id: "colosseum",
+    label: "Sunlit Colosseum",
+    modelUrl: "/models/arena.glb?v=pbr3",
+    available: true,
+    background: "#c7d8e8",
+    fog: { color: "#dfd4c2", near: 22, far: 58 },
+    lighting: {
+      ambientIntensity: 0.95,
+      hemiSky: "#bfd7ed",
+      hemiGround: "#9c876c",
+      directionalIntensity: 2.25,
+      directionalColor: "#fff1d6",
+      directionalPos: [11, 14, 9],
+      rimIntensity: 0.65,
+      rimColor: "#cfe2f3",
+    },
+    shadows: true,
+    vfx: { type: "embers", enabled: true },
+  },
+  frostfall_citadel: {
+    id: "frostfall_citadel",
+    label: "Frostfall Citadel",
+    modelUrl: "/models/frostfall_citadel.glb?v=ao1",
+    available: true,
+    background: "#b8cee4",
+    fog: { color: "#d5e3f0", near: 20, far: 56 },
+    lighting: {
+      ambientIntensity: 1.0,
+      hemiSky: "#cbe0f5",
+      hemiGround: "#7b8fa3",
+      directionalIntensity: 2.1,
+      directionalColor: "#eef6ff",
+      directionalPos: [10, 15, 8],
+      rimIntensity: 0.75,
+      rimColor: "#93c5fd",
+    },
+    shadows: true,
+    vfx: { type: "snow", enabled: true },
+  },
+  infernal_forge: {
+    id: "infernal_forge",
+    label: "Infernal Forge",
+    modelUrl: "/models/infernal_forge.glb?v=1",
+    available: false,
+    background: "#261b18",
+    fog: { color: "#3b241d", near: 18, far: 52 },
+    lighting: {
+      ambientIntensity: 0.7,
+      hemiSky: "#fdba74",
+      hemiGround: "#291813",
+      directionalIntensity: 2.4,
+      directionalColor: "#fed7aa",
+      directionalPos: [9, 12, 7],
+      rimIntensity: 0.85,
+      rimColor: "#f97316",
+    },
+    shadows: true,
+    vfx: { type: "embers", enabled: true },
+  },
+};
+
+export const ARENA_LIST: readonly ArenaConfig[] = [
+  ARENA_REGISTRY.colosseum,
+  ARENA_REGISTRY.frostfall_citadel,
+  ARENA_REGISTRY.infernal_forge,
+];
+
+export function getArenaConfig(id?: ArenaId | null): ArenaConfig {
+  if (id && id in ARENA_REGISTRY) {
+    const cfg = ARENA_REGISTRY[id];
+    if (cfg.available) return cfg;
+  }
+  return ARENA_REGISTRY.colosseum;
+}

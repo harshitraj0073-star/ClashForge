@@ -7,14 +7,17 @@ import * as THREE from "three";
 import type { InstancedMesh, Mesh } from "three";
 import { ARENA_RADIUS } from "@clashforge/shared";
 import type { ShadowQuality } from "@/lib/settingsStore";
+import { ARENA_REGISTRY, getArenaConfig } from "@/game/scene/arenaRegistry";
+import type { ArenaConfig, ArenaId } from "@/game/scene/arenaRegistry";
 
 export interface ArenaEnvironmentProps {
   /** Radius in meters; sourced from @clashforge/shared (8.0m). */
   radius?: number;
   shadowQuality?: ShadowQuality;
+  arenaId?: ArenaId;
 }
 
-const ARENA_MODEL_URL = "/models/arena.glb?v=pbr3";
+const ARENA_MODEL_URL = ARENA_REGISTRY.colosseum.modelUrl;
 
 // 6 brazier world positions in Three.js (+Y up; Three.js Z = -Blender Y)
 const BRAZIER_ANGLES_DEG = [-26, 26, 74, 106, 154, 206] as const;
@@ -149,11 +152,111 @@ function BrazierEmbers({ scale }: { scale: number }) {
   );
 }
 
-function BlenderArenaMesh({ radius }: { radius: number }) {
-  const { scene } = useGLTF(ARENA_MODEL_URL);
+const TOTAL_SNOW = 220;
+
+/**
+ * Lightweight falling snow for Frostfall Citadel, sparser over the center duel circle
+ * so fighters and attack telegraphs stay crystal clear. Zero per-frame allocations.
+ */
+function SnowParticles({ scale }: { scale: number }) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const geom = useMemo(() => new THREE.OctahedronGeometry(0.03, 0), []);
+  const mat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: "#e9f4ff",
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    [],
+  );
+
+  const seeds = useMemo(() => {
+    const arr: Array<{ x: number; z: number; phase: number; speed: number; drift: number; size: number }> = [];
+    for (let i = 0; i < TOTAL_SNOW; i++) {
+      // Push flakes slightly toward outer perimeter so center stays uncluttered
+      const ang = ((i * 2.39996) % (Math.PI * 2));
+      const rNorm = 0.28 + 0.72 * Math.sqrt(((i * 0.6180339) % 1));
+      const r = rNorm * 13.5 * scale;
+      arr.push({
+        x: Math.cos(ang) * r,
+        z: Math.sin(ang) * r,
+        phase: (i * 0.19) % 1,
+        speed: 0.12 + (i % 7) * 0.018,
+        drift: 0.35 + (i % 5) * 0.14,
+        size: 0.7 + (i % 4) * 0.22,
+      });
+    }
+    return arr;
+  }, [scale]);
+
+  useEffect(() => {
+    return () => {
+      geom.dispose();
+      mat.dispose();
+    };
+  }, [geom, mat]);
+
+  useFrame((state) => {
+    const inst = meshRef.current;
+    if (!inst) return;
+    const t = state.clock.elapsedTime;
+    for (let i = 0; i < TOTAL_SNOW; i++) {
+      const s = seeds[i]!;
+      const fall = (t * s.speed + s.phase) % 1;
+      const y = (1 - fall) * 11.5 * scale;
+      const wx = s.x + Math.sin(t * s.drift + s.phase * 6.28) * 0.45;
+      const wz = s.z + Math.cos(t * s.drift * 0.8 + s.phase * 6.28) * 0.45;
+      dummy.position.set(wx, y, wz);
+      dummy.scale.setScalar(s.size * Math.sin(fall * Math.PI));
+      dummy.rotation.set(t + i, t * 0.7, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geom, mat, TOTAL_SNOW]}
+      frustumCulled={false}
+      name="arena_snow_particles"
+    />
+  );
+}
+
+/** Subtle northern aurora sky ribbon behind Frostfall Citadel. */
+function AuroraRibbon() {
+  const matRef = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame((state) => {
+    if (!matRef.current) return;
+    matRef.current.opacity = 0.16 + Math.sin(state.clock.elapsedTime * 0.4) * 0.05;
+  });
+  return (
+    <mesh position={[0, 14, -28]} rotation={[0.18, 0, 0.04]} name="frostfall_aurora">
+      <planeGeometry args={[52, 8, 1, 1]} />
+      <meshBasicMaterial
+        ref={matRef}
+        color="#65dfff"
+        transparent
+        opacity={0.18}
+        depthWrite={false}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
+}
+
+function BlenderArenaMesh({ radius, config }: { radius: number; config: ArenaConfig }) {
+  const { scene } = useGLTF(config.modelUrl);
+  const crystalMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
 
   const clonedScene = useMemo(() => {
     const clone = scene.clone(true);
+    const crystals: THREE.MeshStandardMaterial[] = [];
     clone.traverse((child) => {
       if ((child as Mesh).isMesh) {
         const mesh = child as Mesh;
@@ -165,10 +268,24 @@ function BlenderArenaMesh({ radius }: { radius: number }) {
           name.includes("floor");
         mesh.receiveShadow = !name.includes("ember");
         mesh.castShadow = !isNoCast;
+        const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+        if (mat && mat.name?.toLowerCase().includes("mat_ice_crystal")) {
+          crystals.push(mat);
+        }
       }
     });
+    crystalMatsRef.current = crystals;
     return clone;
   }, [scene]);
+
+  useFrame((state) => {
+    const crystals = crystalMatsRef.current;
+    if (crystals.length === 0) return;
+    const pulse = 1.15 + Math.sin(state.clock.elapsedTime * 1.6) * 0.35;
+    for (let i = 0; i < crystals.length; i++) {
+      crystals[i]!.emissiveIntensity = pulse;
+    }
+  });
 
   const scale = radius / ARENA_RADIUS;
 
@@ -179,27 +296,35 @@ function BlenderArenaMesh({ radius }: { radius: number }) {
         name="arena_blender_glb"
         scale={[scale, scale, scale]}
       />
-      <BrazierEmbers scale={scale} />
+      {config.vfx.enabled && config.vfx.type === "embers" && <BrazierEmbers scale={scale} />}
+      {config.vfx.enabled && config.vfx.type === "snow" && (
+        <>
+          <SnowParticles scale={scale} />
+          <AuroraRibbon />
+        </>
+      )}
     </group>
   );
 }
 
 /**
- * Sunlit golden-hour medieval sandstone colosseum loaded from Blender arena.glb,
- * with Suspense + ErrorBoundary fallback to a matching sandstone greybox deck.
+ * Data-driven medieval arena loader backed by arenaRegistry.ts (defaults to sunlit Colosseum),
+ * with Suspense + ErrorBoundary fallback to a matching greybox deck.
  */
 export function ArenaEnvironment({
   radius = ARENA_RADIUS,
   shadowQuality = "high",
+  arenaId = "colosseum",
 }: ArenaEnvironmentProps) {
+  const config = getArenaConfig(arenaId);
   const shadowRes: [number, number] =
     shadowQuality === "medium" ? [1024, 1024] : [2048, 2048];
-  const castShadows = shadowQuality !== "off";
+  const castShadows = config.shadows && shadowQuality !== "off";
 
   return (
     <group name="arena_environment_root">
-      <color attach="background" args={["#c7d8e8"]} />
-      <fog attach="fog" args={["#dfd4c2", 22, 58]} />
+      <color attach="background" args={[config.background]} />
+      <fog attach="fog" args={[config.fog.color, config.fog.near, config.fog.far]} />
 
       {/* Zero-CDN procedural IBL environment so high-metalness Paladin armor & weapons gleam in daylight */}
       <Environment resolution={256} frames={1}>
@@ -237,13 +362,19 @@ export function ArenaEnvironment({
         />
       </Environment>
 
-      {/* Warm afternoon golden-hour daylight lighting rig */}
-      <hemisphereLight args={["#bfd7ed", "#9c876c", 0.95]} />
+      {/* Lighting rig driven by arenaRegistry */}
+      <hemisphereLight
+        args={[
+          config.lighting.hemiSky,
+          config.lighting.hemiGround,
+          config.lighting.ambientIntensity,
+        ]}
+      />
       <directionalLight
-        key={shadowQuality}
-        position={[11, 14, 9]}
-        intensity={2.25}
-        color="#fff1d6"
+        key={`${config.id}-${shadowQuality}`}
+        position={config.lighting.directionalPos}
+        intensity={config.lighting.directionalIntensity}
+        color={config.lighting.directionalColor}
         castShadow={castShadows}
         shadow-mapSize={shadowRes}
         shadow-normalBias={0.03}
@@ -253,11 +384,15 @@ export function ArenaEnvironment({
         shadow-camera-top={11}
         shadow-camera-bottom={-11}
       />
-      <directionalLight position={[-10, 7, -10]} intensity={0.65} color="#cfe2f3" />
+      <directionalLight
+        position={[-10, 7, -10]}
+        intensity={config.lighting.rimIntensity}
+        color={config.lighting.rimColor}
+      />
 
       <ArenaModelErrorBoundary fallback={<GreyboxArenaFallback radius={radius} />}>
         <Suspense fallback={<GreyboxArenaFallback radius={radius} />}>
-          <BlenderArenaMesh radius={radius} />
+          <BlenderArenaMesh radius={radius} config={config} />
         </Suspense>
       </ArenaModelErrorBoundary>
     </group>

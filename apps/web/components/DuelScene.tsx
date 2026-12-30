@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useFrame, useThree, Canvas } from "@react-three/fiber";
 import type { FighterState } from "@clashforge/shared";
 import { ArenaEnvironment } from "@/game/scene/ArenaEnvironment";
+import type { ArenaId } from "@/game/scene/arenaRegistry";
 import { CombatVfx } from "@/game/scene/CombatVfx";
 import { DuelCamera } from "@/game/scene/DuelCamera";
 import type { CameraMode } from "@/game/scene/DuelCamera";
@@ -28,6 +29,7 @@ interface SceneContentProps {
   slot0Color?: string;
   slot1Color?: string;
   showHitDebug?: boolean;
+  arenaId?: ArenaId;
   onFrame?: (deltaSec: number) => void;
 }
 
@@ -56,6 +58,7 @@ function SceneContent({
   slot0Color,
   slot1Color,
   showHitDebug = false,
+  arenaId = "colosseum",
   onFrame,
 }: SceneContentProps) {
   useFrame((_state, delta) => {
@@ -69,10 +72,8 @@ function SceneContent({
   return (
     <>
       <CameraFovSync fov={fov} />
-      <color attach="background" args={["#c7d8e8"]} />
-      <fog attach="fog" args={["#dfd4c2", 22, 58]} />
       <directionalLight position={[0, 7.5, -10]} intensity={0.65} color="#dbeafe" />
-      <ArenaEnvironment shadowQuality={shadowQuality} />
+      <ArenaEnvironment shadowQuality={shadowQuality} arenaId={arenaId} />
       <FighterMesh slot={0} stateRef={f0Ref} hitStopRef={hitStopRef} teamColor={slot0Color} />
       <FighterMesh slot={1} stateRef={f1Ref} hitStopRef={hitStopRef} teamColor={slot1Color} />
       <SwingTrail slot={0} stateRef={f0Ref} />

@@ -45,6 +45,7 @@ import type {
   WeaponId,
 } from "@clashforge/shared";
 import { DuelScene } from "@/components/DuelScene";
+import type { ArenaId } from "@/game/scene/arenaRegistry";
 import { MuteButton } from "@/components/hud/MuteButton";
 import { PerfBadge } from "@/components/hud/PerfBadge";
 import { QUICK_EMOTES, QuickEmoteBar } from "@/components/hud/QuickEmoteBar";
@@ -146,6 +147,10 @@ function ArenaContent() {
     classParam === "duelist" || classParam === "vanguard" || classParam === "juggernaut"
       ? classParam
       : settings.locker.defaultClass;
+  const arenaParam = searchParams.get("arena");
+  const [arenaId, setArenaId] = useState<ArenaId>(
+    arenaParam === "frostfall_citadel" ? "frostfall_citadel" : "colosseum",
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputMgrRef = useRef<InputManager | null>(null);
@@ -1033,8 +1038,32 @@ function ArenaContent() {
         slot0Color={slot0Color}
         slot1Color={slot1Color}
         showHitDebug={showHitDebug}
+        arenaId={arenaId}
         onFrame={handleSceneFrame}
       />
+
+      {/* Compact Arena Selector */}
+      <div className="pointer-events-auto fixed bottom-3 left-3 z-20 flex items-center gap-1 rounded-full border border-[#8b7355]/35 bg-[#f6efe2]/85 p-1 text-[11px] font-semibold text-[#3d2e1e] shadow-sm backdrop-blur-sm">
+        {(
+          [
+            { id: "colosseum", label: "Colosseum" },
+            { id: "frostfall_citadel", label: "Frostfall" },
+          ] as const
+        ).map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            onClick={() => setArenaId(a.id)}
+            className={`rounded-full px-2.5 py-1 transition ${
+              arenaId === a.id
+                ? "bg-[#3d2e1e] text-[#f6efe2]"
+                : "text-[#5c4732] hover:bg-[#3d2e1e]/10"
+            }`}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
 
       {/* Top HUD Bar */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-4 pt-4 sm:px-8">
