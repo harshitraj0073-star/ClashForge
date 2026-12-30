@@ -1,3 +1,4 @@
+# DEPRECATED: Legacy War Hammer / pre-Phase-1 pipeline. Do not run against shipped 47-clip GLBs.
 """
 Clashforge — Part 2: Sunlit Medieval Weapons Generator
 Run headless:
@@ -22,7 +23,9 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
-REPO_ROOT = "/Users/harshitraj/Desktop/clashforge"
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[2])
 BLEND_OUT = os.path.join(REPO_ROOT, "blender", "weapons_master.blend")
 RENDER_DIR = os.path.join(REPO_ROOT, "blender", "renders")
 SWORD_SHIELD_GLB = os.path.join(REPO_ROOT, "apps", "web", "public", "models", "sword_shield.glb")

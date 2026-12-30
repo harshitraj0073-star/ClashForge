@@ -24,7 +24,9 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Paths & Gameplay Constants (single source of truth from arena.ts)
 # ---------------------------------------------------------------------------
-REPO_ROOT = "/Users/harshitraj/Desktop/clashforge"
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[2])
 BLEND_OUT = os.path.join(REPO_ROOT, "blender", "arena_master.blend")
 RENDER_DIR = os.path.join(REPO_ROOT, "blender", "renders")
 GLB_OUT = os.path.join(REPO_ROOT, "apps", "web", "public", "models", "arena.glb")

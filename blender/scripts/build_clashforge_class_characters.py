@@ -18,7 +18,9 @@ import bmesh
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
 
-REPO_ROOT = "/Users/harshitraj/Desktop/non/clashforge"
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[2])
 CHAR_DIR = os.path.join(REPO_ROOT, "blender", "imports", "characters")
 ANIMS_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims")
 ANIMS_HM_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims_hm")

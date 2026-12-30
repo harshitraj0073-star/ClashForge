@@ -6,7 +6,9 @@ import os
 import bpy
 from mathutils import Vector
 
-REPO = "/Users/harshitraj/Desktop/non/clashforge"
+from pathlib import Path
+
+REPO = str(Path(__file__).resolve().parents[2])
 MODELS = os.path.join(REPO, "apps/web/public/models")
 
 CHARS = [

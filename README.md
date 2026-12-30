@@ -10,7 +10,8 @@
 - **3 Playable Character Classes + Active `[E]` Skills** — Choose **Duelist** (Maria · `185 HP` · *Phantom Step*), **Vanguard** (Paladin · `220 HP` · *Iron Counter*), or **Juggernaut** (Castle Guard · `255 HP` · *Unstoppable*) independently of weapon choice (`3 classes × 4 weapons = 12 loadouts`).
 - **4 Distinct Weapon Archetypes (47 Baked Mixamo Mocap Clips per Fighter)** — **Sword & Shield**, **Great Sword**, **Iron Gauntlets**, and **Battle Axe** — each strictly isolated to its own Mixamo animation pack (zero cross-pack mixing) and mounted via baked glTF bone sockets (`tools/bake_sockets.py`).
 - **Sunlit Live 360° 3D Lobby & Heraldry Locker** — Drag 360° and scroll-zoom around your animated fighter on a sunlit sandstone pedestal, live-swap classes, weapons, and **5 Heraldry Palettes** (`Royal Cobalt`, `Burnt Amber`, `Crimson Guard`, `Gilded Paladin`, `Emerald Knight`), and jump straight into Practice vs. Bot or a Private Duel with zero login.
-- **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `ATTACK_STARTUP` weapon telegraph glow, `200 ms` parry window, class × weapon weight/handling physics, one-shot input latching, client-side prediction, and bounded auto-reconnect.
+- **Training Dojo (`/arena?mode=training`) + `[H]` 3D Hit-Sector Debug Overlay** — Endless local practice with `Idle`, `Block`, `Parry Drill` (rhythmic `1600 ms` swings), and `Spar` modes, auto-refill (`[R]` reset), live effective frame-data panel, and toggleable floor wedges matching server `range` and `arcDegrees`.
+- **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `ATTACK_STARTUP` weapon telegraph glow, `200 ms` parry window, class × weapon weight/handling physics, one-shot `pendingSkill` input latching, per-socket `INPUT` (`90/s`) & `EMOTE` (`1/1.2s`) rate limiting, reconnect `lastProcessedInputSeq` reset, duplicate-`seq` rejection, Duelist `Phantom Step` client prediction, and **Online Quick Emotes** (`Z` → `1–4`).
 - **Upgraded PBR & Baked AO Sunlit Colosseum** — Hand-built Blender 5.3.1 sandstone arena (`6/7` architectural materials with baked `occlusionTexture`, fluted limestone columns, crimson swallowtail banners, wrought-iron braziers with drifting embers) rendered with ACES Filmic tone mapping and dynamic shadows at steady 60 FPS.
 - **Elden Ring-Style Over-the-Shoulder Camera & Live Settings** — Smooth lock-on third-person duel camera with instant `C` toggle to **Classic 3/4 Arena**, remappable keybinds, resolution/shadow/FOV/audio sliders, and `Z`-key Quick Emotes persisted in `localStorage`.
 
@@ -28,7 +29,7 @@
 | :--- | :--- | :--- |
 | **Sword & Shield** *(Balanced)* | Classic duelist | Fast slashes (`130 ms`), forearm-strapped kite-shield guard (`85%` block), tight `200 ms` parry window |
 | **Great Sword** *(Colossal Cleave)* | Two-handed powerhouse | Extended reach (`2.20 / 2.45 m`), brutal cleave damage, crushing guard-break pressure |
-| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach (`1.48 / 1.62 m`), blistering jab (`90 ms`) & uppercut tempo, lowest stamina cost |
+| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach (`1.48 / 1.62 m`, `12 / 25` dmg), blistering jab (`90 ms`) & uppercut tempo, lowest stamina cost |
 | **Battle Axe** *(Shield-Breaker)* | Aggressive momentum | Strong chopping cleave (`18 / 31` dmg), heavy guard pressure, dedicated `ax_*` moveset |
 
 *Swap weapons between rounds in Practice & Online duels, and pick the AI bot's weapon (`Match Mine · Sword · Great Sword · Gauntlets · Battle Axe`).*
@@ -44,7 +45,9 @@
 | `Shift` | Dodge *(i-frames + directional backstep)* |
 | `E` | Class Active Skill *(Phantom Step / Iron Counter / Unstoppable)* |
 | `C` | Toggle Camera (`Third-Person` ↔ `3/4 Arena`) |
-| `Z` | Quick Emotes (`1` Good Fight! · `2` Nice Parry! · `3` Rematch? · `4` Swap Weapons!) |
+| `H` | Toggle 3D Hit-Sector Debug Overlay *(OFF by default)* |
+| `R` | Reset Positions, HP & Stamina *(Training Dojo)* |
+| `Z` | Quick Emotes (`1` Good Fight! · `2` Nice Parry! · `3` Rematch? · `4` Swap Weapons! — synced online & rate-limited) |
 | `Esc` | Open / Close Settings Drawer |
 
 ## 🖼️ Asset Previews
@@ -88,7 +91,7 @@ Requires **Node.js 20+** and **pnpm**.
 # Install dependencies
 pnpm install
 
-# Run shared unit (20) + server (13) + web prediction (7) tests
+# Run shared unit (21) + server (13) + web prediction (7) tests (41/41)
 pnpm test
 
 # Start the authoritative 30 Hz WebSocket server + Next.js client

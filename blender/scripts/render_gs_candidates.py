@@ -52,7 +52,9 @@ FONT_5X7 = {
     "_": ["00000","00000","00000","00000","00000","00000","11111"],
 }
 
-REPO = "/Users/harshitraj/Desktop/clashforge"
+from pathlib import Path
+
+REPO = str(Path(__file__).resolve().parents[2])
 MASTER_BLEND = os.path.join(REPO, "blender/fighter_master.blend")
 GS_GLB = os.path.join(REPO, "apps/web/public/models/great_sword.glb")
 ANIMS_DIR = os.path.join(REPO, "blender/imports/anims_hm")

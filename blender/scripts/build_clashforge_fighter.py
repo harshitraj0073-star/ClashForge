@@ -1,3 +1,4 @@
+# DEPRECATED: Legacy War Hammer / pre-Phase-1 pipeline. Do not run against shipped 47-clip GLBs.
 """
 Clashforge — Part 3: Rigged Knight (fighter.glb) Generator
 Imports Mixamo Paladin J Nordstrom FBX, normalizes to 1.80m facing +X with feet at Z=0,
@@ -17,7 +18,9 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
-REPO_ROOT = "/Users/harshitraj/Desktop/non/clashforge"
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[2])
 IMPORT_FBX = os.path.join(REPO_ROOT, "blender", "imports", "knight_base.fbx")
 ANIMS_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims")
 ANIMS_HM_DIR = os.path.join(REPO_ROOT, "blender", "imports", "anims_hm")

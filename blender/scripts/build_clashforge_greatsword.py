@@ -20,7 +20,9 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
-REPO_ROOT = "/Users/harshitraj/Desktop/clashforge"
+from pathlib import Path
+
+REPO_ROOT = str(Path(__file__).resolve().parents[2])
 BLEND_OUT = os.path.join(REPO_ROOT, "blender", "great_sword_master.blend")
 RENDER_DIR = os.path.join(REPO_ROOT, "blender", "renders")
 GREAT_SWORD_GLB = os.path.join(REPO_ROOT, "apps", "web", "public", "models", "great_sword.glb")
