@@ -2,6 +2,7 @@ import { FIXED_DT_MS, ServerMessageSchema } from "@clashforge/shared";
 import type {
   CharacterClassId,
   ClientMessage,
+  EmoteId,
   FighterState,
   PlayerInput,
   RoomStateSnapshot,
@@ -31,6 +32,7 @@ export interface WsClientCallbacks {
   onLatency: (rttMs: number) => void;
   onError: (code: string, message: string) => void;
   onOpponentConnection: (connected: boolean) => void;
+  onEmote?: (msg: Extract<ServerMessage, { type: "EMOTE_BROADCAST" }>) => void;
 }
 
 export function getDefaultWsUrl(): string {
@@ -240,6 +242,10 @@ export class ClashforgeWsClient {
     this.send({ type: "INPUT", input });
   }
 
+  public sendEmote(emoteId: EmoteId): void {
+    this.send({ type: "EMOTE", emoteId });
+  }
+
   public requestRematch(): void {
     this.send({ type: "REMATCH_REQUEST" });
   }
@@ -316,6 +322,9 @@ export class ClashforgeWsClient {
         this.callbacks.onLatency(rtt);
         break;
       }
+      case "EMOTE_BROADCAST":
+        this.callbacks.onEmote?.(msg);
+        break;
       case "ERROR":
         this.callbacks.onError(msg.code, msg.message);
         break;

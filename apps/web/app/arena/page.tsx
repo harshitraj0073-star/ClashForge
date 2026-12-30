@@ -8,6 +8,7 @@ import {
   Copy,
   Flame,
   Home,
+  MessageSquare,
   RotateCcw,
   Settings,
   Shield,
@@ -33,6 +34,7 @@ import type {
   CharacterClassId,
   CombatEvent,
   Difficulty,
+  EmoteId,
   FighterState,
   MatchPhase,
   MatchState,
@@ -43,7 +45,7 @@ import type {
 import { DuelScene } from "@/components/DuelScene";
 import { MuteButton } from "@/components/hud/MuteButton";
 import { PerfBadge } from "@/components/hud/PerfBadge";
-import { QuickEmoteBar } from "@/components/hud/QuickEmoteBar";
+import { QUICK_EMOTES, QuickEmoteBar } from "@/components/hud/QuickEmoteBar";
 import { ReconnectBanner } from "@/components/hud/ReconnectBanner";
 import type { ReconnectState } from "@/components/hud/ReconnectBanner";
 import { SettingsDrawer } from "@/components/hud/SettingsDrawer";
@@ -195,6 +197,19 @@ function ArenaContent() {
   const emoteOpenRef = useRef(false);
   const [botWeaponMode, setBotWeaponMode] = useState<"match" | WeaponId>("match");
   const [callout, setCallout] = useState<Callout | null>(null);
+  const [opponentEmote, setOpponentEmote] = useState<{
+    seq: number;
+    slot: PlayerSlot;
+    label: string;
+  } | null>(null);
+  const opponentEmoteSeqRef = useRef(0);
+  const opponentEmoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (opponentEmoteTimerRef.current) clearTimeout(opponentEmoteTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     cameraModeRef.current = cameraMode;
@@ -338,14 +353,23 @@ function ArenaContent() {
       prev.roundNumber === next.roundNumber &&
       prev.timerSec === next.timerSec &&
       prev.p0Hp === next.p0Hp &&
+      prev.p0MaxHp === next.p0MaxHp &&
       prev.p0Stamina === next.p0Stamina &&
+      prev.p0MaxStamina === next.p0MaxStamina &&
       prev.p0Weapon === next.p0Weapon &&
+      prev.p0ClassId === next.p0ClassId &&
+      prev.p0SkillCdMs === next.p0SkillCdMs &&
       prev.p0Rounds === next.p0Rounds &&
       prev.p1Hp === next.p1Hp &&
+      prev.p1MaxHp === next.p1MaxHp &&
       prev.p1Stamina === next.p1Stamina &&
+      prev.p1MaxStamina === next.p1MaxStamina &&
       prev.p1Weapon === next.p1Weapon &&
+      prev.p1ClassId === next.p1ClassId &&
+      prev.p1SkillCdMs === next.p1SkillCdMs &&
       prev.p1Rounds === next.p1Rounds &&
       prev.lastRoundWinnerId === next.lastRoundWinnerId &&
+      prev.lastRoundReason === next.lastRoundReason &&
       prev.matchWinnerId === next.matchWinnerId
         ? prev
         : next,
@@ -518,6 +542,21 @@ function ArenaContent() {
       onLatency: (ms) => setLatencyMs(ms),
       onError: (_code, message) => setErrorMsg(message),
       onOpponentConnection: (connected) => setOpponentOnline(connected),
+      onEmote: (msg) => {
+        if (msg.senderId === myPlayerIdRef.current) return;
+        const found = QUICK_EMOTES.find((e) => e.id === msg.emoteId);
+        if (!found) return;
+        opponentEmoteSeqRef.current += 1;
+        setOpponentEmote({
+          seq: opponentEmoteSeqRef.current,
+          slot: msg.slot,
+          label: found.label,
+        });
+        if (opponentEmoteTimerRef.current) clearTimeout(opponentEmoteTimerRef.current);
+        opponentEmoteTimerRef.current = setTimeout(() => {
+          setOpponentEmote(null);
+        }, 2500);
+      },
     });
 
     wsClientRef.current = client;
@@ -1004,7 +1043,7 @@ function ArenaContent() {
               <p className="mb-2 text-xs font-bold tracking-wider text-slate-400 uppercase">
                 Choose Your Weapon
               </p>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {WEAPON_LIST.map((w) => {
                   const active = selectedWeapon === w.id;
                   return (
@@ -1090,7 +1129,7 @@ function ArenaContent() {
             <p className="mt-4 text-xs text-slate-400 uppercase tracking-wider">
               Swap Weapon Before Next Round
             </p>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
               {WEAPON_LIST.map((w) => (
                 <button
                   key={w.id}
@@ -1112,7 +1151,7 @@ function ArenaContent() {
                 <p className="text-[11px] text-slate-400 uppercase tracking-wider">
                   Bot Weapon
                 </p>
-                <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {(
                     [
                       { id: "match", label: "Match Mine" },
@@ -1201,11 +1240,28 @@ function ArenaContent() {
         </div>
       )}
 
+      {/* Floating Opponent Emote Toast */}
+      {opponentEmote && (
+        <div
+          key={opponentEmote.seq}
+          className="pointer-events-none fixed left-1/2 top-36 z-30 -translate-x-1/2 animate-bounce"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-slate-600/80 bg-slate-950/90 px-4 py-1.5 text-xs font-black tracking-wide text-amber-200 shadow-xl backdrop-blur-md">
+            <MessageSquare className="h-3.5 w-3.5 text-amber-400" />
+            <span>P{opponentEmote.slot + 1}:</span>
+            <span className="text-white">{opponentEmote.label}</span>
+          </div>
+        </div>
+      )}
+
       {/* Quick Emote Bar (Z) & Settings Drawer (Esc) */}
       <QuickEmoteBar
         disabled={settingsOpen}
         open={emoteOpen}
         onOpenChange={setEmoteOpen}
+        onEmote={(id) => {
+          if (!isBotMode) wsClientRef.current?.sendEmote(id as EmoteId);
+        }}
       />
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
@@ -1217,6 +1273,7 @@ function ArenaContent() {
           <span><strong className="text-white">{formatKeyCode(settings.keybinds.heavy)}</strong> Heavy</span>
           <span><strong className="text-sky-400">{formatKeyCode(settings.keybinds.block)}</strong> Block/Parry</span>
           <span><strong className="text-white">{formatKeyCode(settings.keybinds.dodge)}</strong> Dodge</span>
+          <span><strong className="text-cyan-300">{formatKeyCode(settings.keybinds.skill)}</strong> Skill</span>
           <span><strong className="text-white">{formatKeyCode(settings.keybinds.camera)}</strong> Camera</span>
           <span><strong className="text-amber-300">{formatKeyCode(settings.keybinds.emote)}</strong> Emotes</span>
         </div>

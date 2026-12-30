@@ -13,6 +13,7 @@ import {
 } from "@clashforge/shared";
 import type {
   CharacterClassId,
+  EmoteId,
   MatchState,
   PlayerInput,
   PlayerSlot,
@@ -38,6 +39,7 @@ export interface RoomMember {
   pendingHeavy: boolean;
   pendingDodge: boolean;
   pendingBlockPress: boolean;
+  pendingSkill: boolean;
   lastSeenMs: number;
   rematchRequested: boolean;
 }
@@ -93,6 +95,7 @@ export class Room {
       pendingHeavy: false,
       pendingDodge: false,
       pendingBlockPress: false,
+      pendingSkill: false,
       lastSeenMs: nowMs,
       rematchRequested: false,
     });
@@ -157,6 +160,7 @@ export class Room {
       pendingHeavy: false,
       pendingDodge: false,
       pendingBlockPress: false,
+      pendingSkill: false,
       lastSeenMs: nowMs,
       rematchRequested: false,
     };
@@ -170,6 +174,7 @@ export class Room {
     m.connected = true;
     m.disconnectedAtMs = null;
     m.lastInput = createNeutralInput(0); // a reloaded tab restarts seq at 0
+    this.clearPendingInputs(m);
     m.lastSeenMs = nowMs;
     this.lastActivityMs = nowMs;
     this.broadcast({ type: "PLAYER_RECONNECTED", playerId });
@@ -186,7 +191,7 @@ export class Room {
     m.connected = false;
     m.disconnectedAtMs = nowMs;
     m.lastInput = createNeutralInput(m.lastInput.seq);
-    m.pendingLight = m.pendingHeavy = m.pendingDodge = m.pendingBlockPress = false;
+    this.clearPendingInputs(m);
     this.lastActivityMs = nowMs;
     this.broadcast({
       type: "PLAYER_DISCONNECTED",
@@ -253,6 +258,7 @@ export class Room {
       if (this.match.betweenRoundReady[0] && this.match.betweenRoundReady[1]) {
         this.match = resetForNextRound(this.match, this.match.roundNumber + 1, false);
         this.resetMemberReady();
+        this.clearAllPendingInputs();
         this.broadcast({
           type: "ROUND_START",
           roundNumber: this.match.roundNumber,
@@ -276,6 +282,7 @@ export class Room {
       if (p0 && p1 && p0.ready && p1.ready && p0.connected && p1.connected) {
         this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon, p0.classId, p1.classId));
         this.resetMemberReady();
+        this.clearAllPendingInputs();
         this.broadcastRoomState();
         this.broadcast({
           type: "ROUND_START",
@@ -303,6 +310,7 @@ export class Room {
       p0.rematchRequested = false;
       p1.rematchRequested = false;
       this.resetMemberReady();
+      this.clearAllPendingInputs();
       this.match = startMatch(createMatchState(p0.id, p0.weapon, p1.id, p1.weapon, p0.classId, p1.classId));
       this.broadcastRoomState();
       this.broadcast({
@@ -327,6 +335,9 @@ export class Room {
     m.pendingDodge = m.pendingDodge || input.dodge;
     if (input.blockHeld && !m.lastInput.blockHeld) {
       m.pendingBlockPress = true;
+    }
+    if (input.skill) {
+      m.pendingSkill = true;
     }
     m.lastInput = input;
     m.lastSeenMs = nowMs;
@@ -378,6 +389,7 @@ export class Room {
         attackHeavy: m.pendingHeavy || m.lastInput.attackHeavy,
         dodge: m.pendingDodge || m.lastInput.dodge,
         blockHeld: m.pendingBlockPress || m.lastInput.blockHeld,
+        skill: Boolean(m.pendingSkill || m.lastInput.skill),
       };
     }
 
@@ -386,15 +398,13 @@ export class Room {
 
     // Clear latched one-shot edge triggers after the tick consumes them.
     for (const m of this.members.values()) {
-      m.pendingLight = false;
-      m.pendingHeavy = false;
-      m.pendingDodge = false;
-      m.pendingBlockPress = false;
+      this.clearPendingInputs(m);
       m.lastInput = {
         ...m.lastInput,
         attackLight: false,
         attackHeavy: false,
         dodge: false,
+        skill: false,
       };
     }
 
@@ -509,6 +519,19 @@ export class Room {
     this.broadcast({ type: "ROOM_STATE", room: this.getSnapshotInfo() });
   }
 
+  public broadcastEmote(playerId: string, emoteId: EmoteId, nowMs = Date.now()): void {
+    const m = this.members.get(playerId);
+    if (!m) return;
+    m.lastSeenMs = nowMs;
+    this.lastActivityMs = nowMs;
+    this.broadcast({
+      type: "EMOTE_BROADCAST",
+      senderId: m.id,
+      slot: m.slot,
+      emoteId,
+    });
+  }
+
   public broadcast(message: ServerMessage): void {
     for (const m of this.members.values()) {
       if (m.connected) {
@@ -525,6 +548,20 @@ export class Room {
   private resetMemberReady(): void {
     for (const m of this.members.values()) {
       m.ready = false;
+    }
+  }
+
+  private clearPendingInputs(m: RoomMember): void {
+    m.pendingLight = false;
+    m.pendingHeavy = false;
+    m.pendingDodge = false;
+    m.pendingBlockPress = false;
+    m.pendingSkill = false;
+  }
+
+  private clearAllPendingInputs(): void {
+    for (const m of this.members.values()) {
+      this.clearPendingInputs(m);
     }
   }
 }

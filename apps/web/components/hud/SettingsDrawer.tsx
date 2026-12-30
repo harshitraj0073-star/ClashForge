@@ -40,6 +40,7 @@ const KEYBIND_ROWS: ReadonlyArray<{ key: KeybindAction; label: string }> = [
   { key: "heavy", label: "Heavy Attack" },
   { key: "block", label: "Block / Parry" },
   { key: "dodge", label: "Dodge / Dash" },
+  { key: "skill", label: "Class Skill" },
   { key: "camera", label: "Camera Toggle" },
   { key: "emote", label: "Quick Emotes" },
 ];

@@ -8,6 +8,7 @@ import {
   DODGE_STAMINA_COST,
   FIGHTER_RADIUS,
   FIXED_DT_MS,
+  PHANTOM_STEP_SPEED_MULTIPLIER,
   angleBetween,
   clampToArena,
   clampVectorLength,
@@ -52,6 +53,8 @@ interface InternalPredictedState {
   stamina: number;
   dodgeTimerMs: number;
   dodgeCooldownMs: number;
+  skillCooldownMs: number;
+  skillActiveMs: number;
 }
 
 /**
@@ -153,6 +156,8 @@ export class ClientPredictor {
           ? Math.max(0, authoritative.actionDurationMs - authoritative.actionTimerMs)
           : 0,
       dodgeCooldownMs: authoritative.dodgeCooldownMs,
+      skillCooldownMs: authoritative.skillCooldownMs,
+      skillActiveMs: authoritative.skillActiveMs,
     };
 
     // Replay unacknowledged inputs deterministically
@@ -203,6 +208,32 @@ export class ClientPredictor {
 
     if (f.dodgeCooldownMs > 0) {
       f.dodgeCooldownMs = Math.max(0, f.dodgeCooldownMs - dtMs);
+    }
+    if (f.skillCooldownMs > 0) {
+      f.skillCooldownMs = Math.max(0, f.skillCooldownMs - dtMs);
+    }
+    if (f.skillActiveMs > 0) {
+      f.skillActiveMs = Math.max(0, f.skillActiveMs - dtMs);
+    }
+
+    if (
+      input.skill &&
+      f.skillCooldownMs <= 0 &&
+      (f.action === "IDLE" || f.action === "MOVE" || f.action === "BLOCK")
+    ) {
+      const classDef = getCharacterClass(f.classId);
+      if (classDef.skillId === "phantom_step") {
+        const dir = clampVectorLength(input.moveX, input.moveZ, 1);
+        const len = Math.hypot(dir.x, dir.z);
+        const dx = len > 0.1 ? dir.x : Math.cos(f.facing);
+        const dz = len > 0.1 ? dir.z : Math.sin(f.facing);
+        f.vx = dx * DODGE_SPEED * PHANTOM_STEP_SPEED_MULTIPLIER;
+        f.vz = dz * DODGE_SPEED * PHANTOM_STEP_SPEED_MULTIPLIER;
+        f.action = "DODGE";
+        f.dodgeTimerMs = classDef.skillDurationMs;
+        f.skillCooldownMs = classDef.skillCooldownMs;
+        f.skillActiveMs = classDef.skillDurationMs;
+      }
     }
 
     if (f.action === "DODGE") {

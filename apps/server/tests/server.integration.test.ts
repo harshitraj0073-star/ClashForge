@@ -277,4 +277,79 @@ describe("Clashforge raw ws server integration", () => {
     c1.close();
     c2.close();
   });
+
+  it("throttles rapid INPUT floods (>90/s) silently without disconnecting", async () => {
+    const c1 = new TestWsClient(wsUrl);
+    await c1.open();
+
+    const createdP = c1.waitFor<Extract<ServerMessage, { type: "ROOM_CREATED" }>>(
+      (m) => m.type === "ROOM_CREATED",
+    );
+    c1.send({ type: "CREATE_ROOM", weapon: "sword_shield" });
+    const created = await createdP;
+
+    for (let seq = 1; seq <= 105; seq += 1) {
+      c1.send({ type: "INPUT", input: createNeutralInput(seq) });
+    }
+
+    // Verify socket remains open and responsive after flood
+    const pongP = c1.waitFor<Extract<ServerMessage, { type: "PONG" }>>(
+      (m) => m.type === "PONG",
+    );
+    c1.send({ type: "PING", clientTimeMs: 1234 });
+    const pong = await pongP;
+    expect(pong.clientTimeMs).toBe(1234);
+
+    const room = server.roomManager.getRoom(created.roomCode)!;
+    expect(room.getMember(created.playerId)!.lastInput.seq).toBe(90);
+
+    c1.close();
+  });
+
+  it("relays valid EMOTE to opponent, throttles rapid spam, and rejects invalid emoteId", async () => {
+    const c1 = new TestWsClient(wsUrl);
+    const c2 = new TestWsClient(wsUrl);
+    await Promise.all([c1.open(), c2.open()]);
+
+    const createdP = c1.waitFor<Extract<ServerMessage, { type: "ROOM_CREATED" }>>(
+      (m) => m.type === "ROOM_CREATED",
+    );
+    c1.send({ type: "CREATE_ROOM", weapon: "sword_shield" });
+    const created = await createdP;
+
+    const joinedP = c2.waitFor<Extract<ServerMessage, { type: "ROOM_JOINED" }>>(
+      (m) => m.type === "ROOM_JOINED",
+    );
+    c2.send({ type: "JOIN_ROOM", roomCode: created.roomCode, weapon: "great_sword" });
+    await joinedP;
+
+    const emoteP = c2.waitFor<Extract<ServerMessage, { type: "EMOTE_BROADCAST" }>>(
+      (m) => m.type === "EMOTE_BROADCAST",
+    );
+    c1.send({ type: "EMOTE", emoteId: 1 });
+    const broadcast = await emoteP;
+    expect(broadcast.senderId).toBe(created.playerId);
+    expect(broadcast.slot).toBe(0);
+    expect(broadcast.emoteId).toBe(1);
+
+    // Rapid second emote within 1.2s must be silently throttled
+    c1.send({ type: "EMOTE", emoteId: 2 });
+    const pongP = c1.waitFor<Extract<ServerMessage, { type: "PONG" }>>(
+      (m) => m.type === "PONG",
+    );
+    c1.send({ type: "PING", clientTimeMs: 5678 });
+    await pongP;
+    const emotesReceived = c2.messages.filter((m) => m.type === "EMOTE_BROADCAST");
+    expect(emotesReceived).toHaveLength(1);
+
+    // Invalid emoteId must be rejected by Zod schema
+    const errP = c1.waitFor<Extract<ServerMessage, { type: "ERROR" }>>(
+      (m) => m.type === "ERROR",
+    );
+    c1.sendRaw(JSON.stringify({ type: "EMOTE", emoteId: 99 }));
+    expect((await errP).code).toBe("INVALID_MESSAGE");
+
+    c1.close();
+    c2.close();
+  });
 });

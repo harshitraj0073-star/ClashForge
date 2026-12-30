@@ -12,6 +12,7 @@ import {
   PARRY_REWARD_STAMINA,
   PARRY_STAMINA_COST,
   PARRY_WINDOW_MS,
+  PHANTOM_STEP_SPEED_MULTIPLIER,
   ROUNDS_TO_WIN,
   ROUND_DURATION_MS,
   ROUND_END_DURATION_MS,
@@ -342,8 +343,8 @@ function updateFighterState(
       f.action = "DODGE";
       f.actionTimerMs = 0;
       f.actionDurationMs = classDef.skillDurationMs;
-      f.vx = f.dodgeDirX * DODGE_SPEED * 1.45;
-      f.vz = f.dodgeDirZ * DODGE_SPEED * 1.45;
+      f.vx = f.dodgeDirX * DODGE_SPEED * PHANTOM_STEP_SPEED_MULTIPLIER;
+      f.vz = f.dodgeDirZ * DODGE_SPEED * PHANTOM_STEP_SPEED_MULTIPLIER;
       pushEvent(state, events, "DODGE", f, null);
     }
   }
@@ -403,7 +404,7 @@ function updateFighterState(
     }
     case "DODGE": {
       f.actionTimerMs += dtMs;
-      const dash = f.classId === "duelist" && f.skillActiveMs > 0 ? 1.45 : 1;
+      const dash = f.classId === "duelist" && f.skillActiveMs > 0 ? PHANTOM_STEP_SPEED_MULTIPLIER : 1;
       f.vx = f.dodgeDirX * DODGE_SPEED * dash;
       f.vz = f.dodgeDirZ * DODGE_SPEED * dash;
       if (f.actionTimerMs >= f.actionDurationMs) {

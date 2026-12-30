@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "CLASHFORGE — Instant 1v1 3D Arena Duel",
   description:
-    "Zero-login, instant-link 1v1 3D weapon arena duel. Sword & Shield vs. War Hammer with server-authoritative parry & guard-break combat.",
+    "Zero-login, instant-link 1v1 3D arena duel in a sunlit sandstone colosseum. Choose Duelist, Vanguard, or Juggernaut and master Sword & Shield, Great Sword, Iron Gauntlets, or Battle Axe with server-authoritative parry & guard-break combat.",
 };
 
 export default function RootLayout({

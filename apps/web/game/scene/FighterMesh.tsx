@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Component, Suspense, useEffect, useMemo, useRef } from "react";
+import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -12,8 +12,8 @@ import {
   getCharacterClass,
   getWeaponDefinition,
 } from "@clashforge/shared";
-import type { CharacterClassId, FighterActionState, FighterState } from "@clashforge/shared";
-import { attachWeaponsToRig, prepareCharacterMaterials } from "@/game/scene/attachWeapons";
+import type { CharacterClassId, FighterActionState, FighterState, WeaponId } from "@clashforge/shared";
+import { prepareCharacterMaterials, prepareWeaponMaterials } from "@/game/scene/attachWeapons";
 
 export interface FighterMeshProps {
   slot: 0 | 1;
@@ -36,6 +36,28 @@ const SWORD_SHIELD_URL = "/models/sword_shield.glb?v=pbr3";
 const GREAT_SWORD_URL = "/models/great_sword.glb?v=pbr3";
 const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb?v=pbr2";
 const BATTLE_AXE_URL = "/models/battle_axe.glb?v=pbr1";
+
+const WEAPON_MODEL_URLS: Record<WeaponId, string> = {
+  sword_shield: SWORD_SHIELD_URL,
+  great_sword: GREAT_SWORD_URL,
+  iron_gauntlets: IRON_GAUNTLETS_URL,
+  battle_axe: BATTLE_AXE_URL,
+};
+
+const WEAPON_SOCKET_MAP: Record<WeaponId, ReadonlyArray<{ meshName: string; socketName: string }>> = {
+  sword_shield: [
+    { meshName: "mesh_sword", socketName: "socket_sword_r" },
+    { meshName: "mesh_shield", socketName: "socket_shield_l" },
+  ],
+  great_sword: [{ meshName: "mesh_great_sword", socketName: "socket_greatsword_r" }],
+  // The mesh names are chirally swapped in iron_gauntlets.glb:
+  // "mesh_gauntlet_l" has its thumb on +X, which is a right hand on this rig.
+  iron_gauntlets: [
+    { meshName: "mesh_gauntlet_l", socketName: "socket_gauntlet_r" },
+    { meshName: "mesh_gauntlet_r", socketName: "socket_gauntlet_l" },
+  ],
+  battle_axe: [{ meshName: "mesh_battle_axe", socketName: "socket_battleaxe_r" }],
+};
 
 const TEAM_COLORS = {
   0: { primary: "#0284c7", ring: "#0284c7" }, // Royal Cobalt
@@ -128,6 +150,85 @@ function GreyboxFighterFallback({ slot, stateRef, hitStopRef, teamColor }: Fight
   );
 }
 
+interface ActiveWeaponMountProps {
+  weapon: WeaponId;
+  knightRoot: THREE.Object3D;
+  teamColor: string;
+  stateRef: React.MutableRefObject<FighterState>;
+  hitStopRef: React.MutableRefObject<number>;
+}
+
+/**
+ * Lazy-loads only the currently equipped weapon GLB inside its own <Suspense fallback={null}>
+ * so switching weapons never unmounts the fighter or resets AnimationMixer.
+ */
+function ActiveWeaponMount({
+  weapon,
+  knightRoot,
+  teamColor,
+  stateRef,
+  hitStopRef,
+}: ActiveWeaponMountProps) {
+  const weaponGltf = useGLTF(WEAPON_MODEL_URLS[weapon]);
+  const mountedRef = useRef<THREE.Object3D[]>([]);
+  const lastTelegraphRef = useRef<"light" | "heavy" | null>(null);
+
+  useEffect(() => {
+    const mounted: THREE.Object3D[] = [];
+    for (const { meshName, socketName } of WEAPON_SOCKET_MAP[weapon]) {
+      const socket = knightRoot.getObjectByName(socketName);
+      const mesh = weaponGltf.scene.getObjectByName(meshName);
+      if (!socket || !mesh) {
+        throw new Error(
+          `[ActiveWeaponMount] missing ${!socket ? socketName : meshName}; re-run bake_sockets.py`,
+        );
+      }
+      const copy = mesh.clone(true);
+      prepareWeaponMaterials(copy, teamColor);
+      socket.add(copy);
+      mounted.push(copy);
+    }
+    mountedRef.current = mounted;
+    lastTelegraphRef.current = null;
+
+    return () => {
+      for (const obj of mounted) {
+        obj.removeFromParent();
+      }
+      mountedRef.current = [];
+      lastTelegraphRef.current = null;
+    };
+  }, [weapon, weaponGltf.scene, knightRoot, teamColor]);
+
+  useFrame(() => {
+    if (hitStopRef.current > 0) return;
+    const f = stateRef.current;
+    const kind = f.action === "ATTACK_STARTUP" ? f.activeAttack : null;
+    if (kind === lastTelegraphRef.current) return;
+    lastTelegraphRef.current = kind;
+
+    const intensity = kind === "heavy" ? 0.55 : kind === "light" ? 0.22 : 0.05;
+    const tint = kind === "heavy" ? 0xffb347 : kind === "light" ? 0xfff3d6 : 0xffffff;
+    for (const root of mountedRef.current) {
+      root.traverse((obj) => {
+        if (!(obj as Mesh).isMesh) return;
+        const mats = Array.isArray((obj as Mesh).material)
+          ? ((obj as Mesh).material as THREE.MeshStandardMaterial[])
+          : [(obj as Mesh).material as THREE.MeshStandardMaterial];
+        for (const m of mats) {
+          if (!m || m.name === "team_accent" || m.name.startsWith("team_accent")) continue;
+          if (m.emissive) {
+            m.emissive.setHex(tint);
+            m.emissiveIntensity = intensity;
+          }
+        }
+      });
+    }
+  });
+
+  return null;
+}
+
 function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: FighterMeshProps) {
   const rootRef = useRef<Group>(null);
   const parryRingRef = useRef<Mesh>(null);
@@ -138,41 +239,23 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionsRef = useRef<Partial<Record<ClipName, THREE.AnimationAction>>>({});
 
+  const [activeWeapon, setActiveWeapon] = useState<WeaponId>(() => stateRef.current.weapon);
+  const activeWeaponRef = useRef<WeaponId>(activeWeapon);
+
   const resolvedClass: CharacterClassId = classId ?? stateRef.current.classId ?? "vanguard";
   const fighterGltf = useGLTF(CLASS_MODEL_URLS[resolvedClass]);
-  const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
-  const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
-  const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
-  const battleAxeGltf = useGLTF(BATTLE_AXE_URL);
 
   const resolvedColor = teamColor ?? TEAM_COLORS[slot].primary;
   const colors = { primary: resolvedColor, ring: resolvedColor };
 
-  const rig = useMemo(() => {
-    const knightRoot = cloneSkeleton(fighterGltf.scene);
-    prepareCharacterMaterials(knightRoot);
-    const weapons = attachWeaponsToRig({
-      knightRoot,
-      swordShieldScene: swordShieldGltf.scene,
-      greatSwordScene: greatSwordGltf.scene,
-      gauntletsScene: gauntletsGltf.scene,
-      battleAxeScene: battleAxeGltf.scene,
-      classId: resolvedClass,
-      teamColor: colors.primary,
-    });
-    return { knightRoot, weapons };
-  }, [
-    fighterGltf.scene,
-    swordShieldGltf.scene,
-    greatSwordGltf.scene,
-    gauntletsGltf.scene,
-    battleAxeGltf.scene,
-    resolvedClass,
-    colors.primary,
-  ]);
+  const knightRoot = useMemo(() => {
+    const cloned = cloneSkeleton(fighterGltf.scene);
+    prepareCharacterMaterials(cloned);
+    return cloned;
+  }, [fighterGltf.scene]);
 
   useEffect(() => {
-    const mixer = new THREE.AnimationMixer(rig.knightRoot);
+    const mixer = new THREE.AnimationMixer(knightRoot);
     const actions: Partial<Record<ClipName, THREE.AnimationAction>> = {};
     for (const clip of fighterGltf.animations) {
       const name = clip.name as ClipName;
@@ -208,12 +291,12 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
 
     return () => {
       mixer.stopAllAction();
-      mixer.uncacheRoot(rig.knightRoot);
+      mixer.uncacheRoot(knightRoot);
       mixerRef.current = null;
       actionsRef.current = {};
       activeClipRef.current = null;
     };
-  }, [rig, fighterGltf.animations]);
+  }, [knightRoot, fighterGltf.animations]);
 
   useFrame((_state, delta) => {
     const f = stateRef.current;
@@ -229,8 +312,10 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
     const isGreatSword = f.weapon === "great_sword";
     const isGauntlets = f.weapon === "iron_gauntlets";
     const isBattleAxe = f.weapon === "battle_axe";
-    rig.weapons.setActiveWeapon(f.weapon);
-    rig.weapons.setAttackTelegraph(f.action === "ATTACK_STARTUP" ? f.activeAttack : null);
+    if (f.weapon !== activeWeaponRef.current) {
+      activeWeaponRef.current = f.weapon;
+      setActiveWeapon(f.weapon);
+    }
 
     // Choose target mocap clip & playback timeScale from FighterActionState
     let baseClip: BaseClipName = "idle";
@@ -403,7 +488,17 @@ function RiggedKnightMesh({ slot, stateRef, hitStopRef, teamColor, classId }: Fi
       </mesh>
 
       {/* Rigged Mixamo character with bone-parented weapons */}
-      <primitive object={rig.knightRoot} />
+      <primitive object={knightRoot} />
+      <Suspense fallback={null}>
+        <ActiveWeaponMount
+          key={activeWeapon}
+          weapon={activeWeapon}
+          knightRoot={knightRoot}
+          teamColor={colors.primary}
+          stateRef={stateRef}
+          hitStopRef={hitStopRef}
+        />
+      </Suspense>
     </group>
   );
 }
@@ -418,11 +513,3 @@ export function FighterMesh(props: FighterMeshProps) {
     </FighterModelErrorBoundary>
   );
 }
-
-useGLTF.preload(CLASS_MODEL_URLS.duelist);
-useGLTF.preload(CLASS_MODEL_URLS.vanguard);
-useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
-useGLTF.preload(SWORD_SHIELD_URL);
-useGLTF.preload(GREAT_SWORD_URL);
-useGLTF.preload(IRON_GAUNTLETS_URL);
-useGLTF.preload(BATTLE_AXE_URL);

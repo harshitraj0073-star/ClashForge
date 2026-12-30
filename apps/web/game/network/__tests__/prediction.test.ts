@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ARENA_RADIUS,
+  DODGE_SPEED,
   FIGHTER_RADIUS,
   FIXED_DT_MS,
   MAX_HP,
   MAX_STAMINA,
+  PHANTOM_STEP_SPEED_MULTIPLIER,
 } from "@clashforge/shared";
 import type { FighterState, PlayerInput } from "@clashforge/shared";
 import {
@@ -48,7 +50,7 @@ function makeFighter(overrides: Partial<FighterState> = {}): FighterState {
   };
 }
 
-function makeInput(seq: number, moveX = 0, moveZ = 0, dodge = false): PlayerInput {
+function makeInput(seq: number, moveX = 0, moveZ = 0, dodge = false, skill = false): PlayerInput {
   return {
     seq,
     moveX,
@@ -57,6 +59,7 @@ function makeInput(seq: number, moveX = 0, moveZ = 0, dodge = false): PlayerInpu
     attackHeavy: false,
     blockHeld: false,
     dodge,
+    skill,
   };
 }
 
@@ -159,4 +162,59 @@ test("neutral dodge backsteps along -X when opponent is at +X and cooldown survi
   );
   assert.ok(afterBlockedDodge);
   assert.equal(afterBlockedDodge.action, "IDLE");
+});
+
+test("predicts Duelist Phantom Step neutral forward dash and directional dash matching server speed", () => {
+  const expectedStep = DODGE_SPEED * PHANTOM_STEP_SPEED_MULTIPLIER * (FIXED_DT_MS / 1000);
+
+  // Neutral Phantom Step: dashes forward along facing (+X when facing = 0)
+  const neutralPredictor = new ClientPredictor();
+  neutralPredictor.reconcile(
+    makeFighter({ classId: "duelist", x: 0, z: 0, facing: 0, skillCooldownMs: 0 }),
+  );
+  const afterNeutral = neutralPredictor.recordAndStep(
+    makeInput(1, 0, 0, false, true),
+    FIXED_DT_MS,
+  );
+  assert.ok(afterNeutral);
+  assert.equal(afterNeutral.action, "DODGE");
+  assert.ok(
+    Math.abs(afterNeutral.x - expectedStep) < 1e-4,
+    `expected x ~ ${expectedStep}, got ${afterNeutral.x}`,
+  );
+  assert.ok(Math.abs(afterNeutral.z) < 1e-4);
+
+  // Directional Phantom Step: dashes along held movement (+Z)
+  const dirPredictor = new ClientPredictor();
+  dirPredictor.reconcile(
+    makeFighter({ classId: "duelist", x: 0, z: 0, facing: 0, skillCooldownMs: 0 }),
+  );
+  const afterDir = dirPredictor.recordAndStep(
+    makeInput(1, 0, 1, false, true),
+    FIXED_DT_MS,
+  );
+  assert.ok(afterDir);
+  assert.equal(afterDir.action, "DODGE");
+  assert.ok(Math.abs(afterDir.x) < 1e-4);
+  assert.ok(
+    Math.abs(afterDir.z - expectedStep) < 1e-4,
+    `expected z ~ ${expectedStep}, got ${afterDir.z}`,
+  );
+});
+
+test("does NOT predict dash on input.skill for Vanguard or Juggernaut", () => {
+  for (const classId of ["vanguard", "juggernaut"] as const) {
+    const predictor = new ClientPredictor();
+    predictor.reconcile(
+      makeFighter({ classId, x: 0, z: 0, facing: 0, skillCooldownMs: 0 }),
+    );
+    const afterSkill = predictor.recordAndStep(
+      makeInput(1, 0, 0, false, true),
+      FIXED_DT_MS,
+    );
+    assert.ok(afterSkill);
+    assert.equal(afterSkill.action, "IDLE", `${classId} should not enter DODGE on skill`);
+    assert.equal(afterSkill.x, 0, `${classId} should not dash on skill`);
+    assert.equal(afterSkill.z, 0, `${classId} should not dash on skill`);
+  }
 });

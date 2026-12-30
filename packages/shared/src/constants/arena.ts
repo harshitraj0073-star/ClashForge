@@ -20,6 +20,7 @@ export const DODGE_DURATION_MS = 240;
 export const DODGE_IFRAME_MS = 210;
 export const DODGE_COOLDOWN_MS = 650;
 export const DODGE_STAMINA_COST = 24;
+export const PHANTOM_STEP_SPEED_MULTIPLIER = 1.45;
 
 /** Health and stamina baseline. */
 export const MAX_HP = 100;

@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { Group } from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { CharacterClassId, WeaponId } from "@clashforge/shared";
-import { attachWeaponsToRig, prepareCharacterMaterials } from "@/game/scene/attachWeapons";
+import { prepareCharacterMaterials, prepareWeaponMaterials, tintTeamAccent } from "@/game/scene/attachWeapons";
 
 const CLASS_MODEL_URLS: Record<CharacterClassId, string> = {
   duelist: "/models/fighter_duelist.glb?v=pbr4",
@@ -18,6 +18,28 @@ const SWORD_SHIELD_URL = "/models/sword_shield.glb?v=pbr3";
 const GREAT_SWORD_URL = "/models/great_sword.glb?v=pbr3";
 const IRON_GAUNTLETS_URL = "/models/iron_gauntlets.glb?v=pbr2";
 const BATTLE_AXE_URL = "/models/battle_axe.glb?v=pbr1";
+
+const WEAPON_MODEL_URLS: Record<WeaponId, string> = {
+  sword_shield: SWORD_SHIELD_URL,
+  great_sword: GREAT_SWORD_URL,
+  iron_gauntlets: IRON_GAUNTLETS_URL,
+  battle_axe: BATTLE_AXE_URL,
+};
+
+const WEAPON_SOCKET_MAP: Record<WeaponId, ReadonlyArray<{ meshName: string; socketName: string }>> = {
+  sword_shield: [
+    { meshName: "mesh_sword", socketName: "socket_sword_r" },
+    { meshName: "mesh_shield", socketName: "socket_shield_l" },
+  ],
+  great_sword: [{ meshName: "mesh_great_sword", socketName: "socket_greatsword_r" }],
+  // The mesh names are chirally swapped in iron_gauntlets.glb:
+  // "mesh_gauntlet_l" has its thumb on +X, which is a right hand on this rig.
+  iron_gauntlets: [
+    { meshName: "mesh_gauntlet_l", socketName: "socket_gauntlet_r" },
+    { meshName: "mesh_gauntlet_r", socketName: "socket_gauntlet_l" },
+  ],
+  battle_axe: [{ meshName: "mesh_battle_axe", socketName: "socket_battleaxe_r" }],
+};
 
 interface LobbyHeroSceneProps {
   weapon: WeaponId;
@@ -53,6 +75,57 @@ class LobbyCanvasErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
+interface LobbyWeaponMountProps {
+  weapon: WeaponId;
+  knightRoot: THREE.Object3D;
+  heraldryColor: string;
+}
+
+/**
+ * Lazy-loads only the currently selected weapon GLB inside its own <Suspense fallback={null}>
+ * so switching weapons never unmounts the lobby character or resets AnimationMixer.
+ */
+function LobbyWeaponMount({ weapon, knightRoot, heraldryColor }: LobbyWeaponMountProps) {
+  const weaponGltf = useGLTF(WEAPON_MODEL_URLS[weapon]);
+  const mountedRef = useRef<THREE.Object3D[]>([]);
+  const heraldryColorRef = useRef(heraldryColor);
+  heraldryColorRef.current = heraldryColor;
+
+  useEffect(() => {
+    const mounted: THREE.Object3D[] = [];
+    for (const { meshName, socketName } of WEAPON_SOCKET_MAP[weapon]) {
+      const socket = knightRoot.getObjectByName(socketName);
+      const mesh = weaponGltf.scene.getObjectByName(meshName);
+      if (!socket || !mesh) {
+        throw new Error(
+          `[LobbyWeaponMount] missing ${!socket ? socketName : meshName}; re-run bake_sockets.py`,
+        );
+      }
+      const copy = mesh.clone(true);
+      prepareWeaponMaterials(copy, heraldryColorRef.current);
+      socket.add(copy);
+      mounted.push(copy);
+    }
+    mountedRef.current = mounted;
+
+    return () => {
+      for (const obj of mounted) {
+        obj.removeFromParent();
+      }
+      mountedRef.current = [];
+    };
+  }, [weapon, weaponGltf.scene, knightRoot]);
+
+  // Live heraldry color update without re-cloning weapon meshes
+  useEffect(() => {
+    for (const obj of mountedRef.current) {
+      tintTeamAccent(obj, heraldryColor);
+    }
+  }, [heraldryColor]);
+
+  return null;
+}
+
 function LobbyKnight({
   weapon,
   heraldryColor,
@@ -71,39 +144,16 @@ function LobbyKnight({
   const activeClipRef = useRef<"idle" | "hm_idle" | "bx_idle" | "ax_idle" | null>(null);
 
   const fighterGltf = useGLTF(CLASS_MODEL_URLS[classId]);
-  const swordShieldGltf = useGLTF(SWORD_SHIELD_URL);
-  const greatSwordGltf = useGLTF(GREAT_SWORD_URL);
-  const gauntletsGltf = useGLTF(IRON_GAUNTLETS_URL);
-  const battleAxeGltf = useGLTF(BATTLE_AXE_URL);
 
-  const rig = useMemo(() => {
-    const knightRoot = cloneSkeleton(fighterGltf.scene);
-    prepareCharacterMaterials(knightRoot);
-    const weapons = attachWeaponsToRig({
-      knightRoot,
-      swordShieldScene: swordShieldGltf.scene,
-      greatSwordScene: greatSwordGltf.scene,
-      gauntletsScene: gauntletsGltf.scene,
-      battleAxeScene: battleAxeGltf.scene,
-      classId,
-      teamColor: "#0284c7",
-    });
-    return { knightRoot, weapons };
-  }, [fighterGltf.scene, swordShieldGltf.scene, greatSwordGltf.scene, gauntletsGltf.scene, battleAxeGltf.scene, classId]);
-
-  // Live heraldry color update without rebuilding rig
-  useEffect(() => {
-    rig.weapons.setTeamColor(heraldryColor);
-  }, [rig, heraldryColor]);
-
-  // Live active weapon visibility toggle
-  useEffect(() => {
-    rig.weapons.setActiveWeapon(weapon);
-  }, [rig, weapon]);
+  const knightRoot = useMemo(() => {
+    const cloned = cloneSkeleton(fighterGltf.scene);
+    prepareCharacterMaterials(cloned);
+    return cloned;
+  }, [fighterGltf.scene]);
 
   // Strict Mode safe mixer creation & cleanup inside useEffect
   useEffect(() => {
-    const mixer = new THREE.AnimationMixer(rig.knightRoot);
+    const mixer = new THREE.AnimationMixer(knightRoot);
     const actions: {
       idle?: THREE.AnimationAction;
       hm_idle?: THREE.AnimationAction;
@@ -136,13 +186,13 @@ function LobbyKnight({
 
     return () => {
       mixer.stopAllAction();
-      mixer.uncacheRoot(rig.knightRoot);
+      mixer.uncacheRoot(knightRoot);
       mixerRef.current = null;
       actionsRef.current = {};
       activeClipRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rig, fighterGltf.animations]);
+  }, [knightRoot, fighterGltf.animations]);
 
   // Smoothly cross-fade idle clip when weapon changes
   useEffect(() => {
@@ -164,7 +214,7 @@ function LobbyKnight({
     });
     nextAct.reset().setEffectiveWeight(1).fadeIn(0.18).play();
     activeClipRef.current = target;
-  }, [weapon]);
+  }, [weapon, classId]);
 
   useFrame((state, delta) => {
     const root = turntableRef.current;
@@ -181,7 +231,6 @@ function LobbyKnight({
       yawRef.current = target;
     }
 
-    rig.weapons.setActiveWeapon(weapon);
     mixerRef.current?.update(dt);
   });
 
@@ -192,7 +241,15 @@ function LobbyKnight({
         <ringGeometry args={[0.52, 0.66, 48]} />
         <meshBasicMaterial color={heraldryColor} transparent opacity={0.85} />
       </mesh>
-      <primitive object={rig.knightRoot} />
+      <primitive object={knightRoot} />
+      <Suspense fallback={null}>
+        <LobbyWeaponMount
+          key={weapon}
+          weapon={weapon}
+          knightRoot={knightRoot}
+          heraldryColor={heraldryColor}
+        />
+      </Suspense>
     </group>
   );
 }
@@ -379,11 +436,3 @@ export function LobbyHeroScene({ weapon, heraldryColor, classId = "vanguard" }: 
     </LobbyCanvasErrorBoundary>
   );
 }
-
-useGLTF.preload(CLASS_MODEL_URLS.duelist);
-useGLTF.preload(CLASS_MODEL_URLS.vanguard);
-useGLTF.preload(CLASS_MODEL_URLS.juggernaut);
-useGLTF.preload(SWORD_SHIELD_URL);
-useGLTF.preload(GREAT_SWORD_URL);
-useGLTF.preload(IRON_GAUNTLETS_URL);
-useGLTF.preload(BATTLE_AXE_URL);

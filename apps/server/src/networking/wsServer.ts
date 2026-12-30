@@ -107,6 +107,8 @@ export async function startClashforgeServer(
       roomCode: null,
       playerId: null,
     };
+    const inputRateLimiter = new SlidingWindowRateLimiter(90, 1_000);
+    const emoteRateLimiter = new SlidingWindowRateLimiter(1, 1_200);
 
     const detachFromCurrentRoom = (gracefulLeave: boolean): void => {
       if (!session.roomCode || !session.playerId) return;
@@ -253,7 +255,20 @@ export async function startClashforgeServer(
           if (!session.roomCode || !session.playerId) {
             return;
           }
+          if (!inputRateLimiter.allow("input")) {
+            return;
+          }
           roomManager.getRoom(session.roomCode)?.submitInput(session.playerId, msg.input);
+          break;
+        }
+        case "EMOTE": {
+          if (!session.roomCode || !session.playerId) {
+            return;
+          }
+          if (!emoteRateLimiter.allow("emote")) {
+            return;
+          }
+          roomManager.getRoom(session.roomCode)?.broadcastEmote(session.playerId, msg.emoteId);
           break;
         }
         case "REMATCH_REQUEST": {

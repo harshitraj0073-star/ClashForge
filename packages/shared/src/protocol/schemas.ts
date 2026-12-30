@@ -5,6 +5,8 @@ const roomCodeRegex = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$
 
 export const WeaponIdSchema = z.enum(["sword_shield", "great_sword", "iron_gauntlets", "battle_axe"]);
 export const CharacterClassIdSchema = z.enum(["duelist", "vanguard", "juggernaut"]);
+export const EmoteIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+export type EmoteId = z.infer<typeof EmoteIdSchema>;
 export const AttackKindSchema = z.enum(["light", "heavy"]);
 export const MatchPhaseSchema = z.enum([
   "LOBBY",
@@ -107,6 +109,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("PING"),
       clientTimeMs: z.number().finite().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("EMOTE"),
+      emoteId: EmoteIdSchema,
     })
     .strict(),
 ]);
@@ -258,6 +266,12 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("PONG"),
     clientTimeMs: z.number().finite(),
     serverTimeMs: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal("EMOTE_BROADCAST"),
+    senderId: z.string(),
+    slot: z.union([z.literal(0), z.literal(1)]),
+    emoteId: EmoteIdSchema,
   }),
   z.object({
     type: z.literal("ERROR"),
