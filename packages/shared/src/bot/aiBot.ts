@@ -1,3 +1,4 @@
+import { getCharacterClass } from "../classes/definitions.js";
 import { distanceXZ } from "../math/geometry.js";
 import type {
   Difficulty,
@@ -25,6 +26,7 @@ interface DifficultyTuning {
   heavyChance: number;
   aggression: number;
   decisionCooldownMs: number;
+  skillChance: number;
 }
 
 const DIFFICULTY_TUNING: Record<Difficulty, DifficultyTuning> = {
@@ -36,6 +38,7 @@ const DIFFICULTY_TUNING: Record<Difficulty, DifficultyTuning> = {
     heavyChance: 0.2,
     aggression: 0.38,
     decisionCooldownMs: 420,
+    skillChance: 0.12,
   },
   medium: {
     reactionDelayMs: 220,
@@ -45,6 +48,7 @@ const DIFFICULTY_TUNING: Record<Difficulty, DifficultyTuning> = {
     heavyChance: 0.32,
     aggression: 0.58,
     decisionCooldownMs: 270,
+    skillChance: 0.35,
   },
   hard: {
     reactionDelayMs: 140,
@@ -54,6 +58,7 @@ const DIFFICULTY_TUNING: Record<Difficulty, DifficultyTuning> = {
     heavyChance: 0.38,
     aggression: 0.72,
     decisionCooldownMs: 170,
+    skillChance: 0.65,
   },
 };
 
@@ -155,7 +160,30 @@ export class AiPracticeBot {
 
     const weaponDef = getWeaponDefinition(bot.weapon);
     const lightRange = weaponDef.attacks.light.range;
+    const oppLightRange = getWeaponDefinition(opp.weapon).attacks.light.range;
     const input = createNeutralInput(this.seq);
+
+    // Opportunistic class [E] skill usage when off cooldown and eligible.
+    const canCastSkill =
+      bot.skillCooldownMs <= 0 &&
+      (bot.action === "IDLE" || bot.action === "MOVE" || bot.action === "BLOCK");
+    if (canCastSkill) {
+      const skillId = getCharacterClass(bot.classId).skillId;
+      const incomingStartup = obsAction === "ATTACK_STARTUP";
+      let wantsSkill = false;
+      if (skillId === "phantom_step") {
+        wantsSkill =
+          (incomingStartup && dist <= oppLightRange + 1.2) ||
+          (dist >= 2.8 && dist <= 4.5);
+      } else if (skillId === "iron_counter") {
+        wantsSkill = incomingStartup && dist <= oppLightRange + 1.1;
+      } else if (skillId === "unstoppable") {
+        wantsSkill = dist >= 1.8 && dist <= 2.8 && bot.hp > bot.maxHp * 0.3;
+      }
+      if (wantsSkill && this.nextRandom() < tuning.skillChance) {
+        input.skill = true;
+      }
+    }
 
     // Opportunistic counter if opponent is staggered/broken (only after reaction delay).
     const opponentVulnerable =

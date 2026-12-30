@@ -246,11 +246,11 @@ describe("Clashforge shared combat engine", () => {
     expect(res.state.fighters[1].hp).toBe(res.state.fighters[1].maxHp - gauntlets.attacks.light.damage);
   });
 
-  it("initializes Duelist (160 HP), Vanguard (220 HP), and Juggernaut (300 HP) classes and triggers E skills", () => {
+  it("initializes Duelist (185 HP), Vanguard (220 HP), and Juggernaut (255 HP) classes and triggers E skills", () => {
     const m = createMatchState("p1", "sword_shield", "p2", "great_sword", "duelist", "juggernaut");
-    expect(m.fighters[0].maxHp).toBe(160);
+    expect(m.fighters[0].maxHp).toBe(185);
     expect(m.fighters[0].maxStamina).toBe(135);
-    expect(m.fighters[1].maxHp).toBe(300);
+    expect(m.fighters[1].maxHp).toBe(255);
     expect(m.fighters[1].maxStamina).toBe(95);
 
     const active = { ...startMatch(m), phase: "ACTIVE" as const, phaseTimerMs: 60_000 };

@@ -7,7 +7,7 @@
 
 ## ✨ Highlights
 
-- **3 Playable Character Classes + Active `[E]` Skills** — Choose **Duelist** (Maria · `160 HP` · *Phantom Step*), **Vanguard** (Paladin · `220 HP` · *Iron Counter*), or **Juggernaut** (Castle Guard · `300 HP` · *Unstoppable*) independently of weapon choice (`3 classes × 4 weapons = 12 loadouts`).
+- **3 Playable Character Classes + Active `[E]` Skills** — Choose **Duelist** (Maria · `185 HP` · *Phantom Step*), **Vanguard** (Paladin · `220 HP` · *Iron Counter*), or **Juggernaut** (Castle Guard · `255 HP` · *Unstoppable*) independently of weapon choice (`3 classes × 4 weapons = 12 loadouts`).
 - **4 Distinct Weapon Archetypes (47 Baked Mixamo Mocap Clips per Fighter)** — **Sword & Shield**, **Great Sword**, **Iron Gauntlets**, and **Battle Axe** — each strictly isolated to its own Mixamo animation pack (zero cross-pack mixing) and mounted via baked glTF bone sockets (`tools/bake_sockets.py`).
 - **Sunlit Live 360° 3D Lobby & Heraldry Locker** — Drag 360° and scroll-zoom around your animated fighter on a sunlit sandstone pedestal, live-swap classes, weapons, and **5 Heraldry Palettes** (`Royal Cobalt`, `Burnt Amber`, `Crimson Guard`, `Gilded Paladin`, `Emerald Knight`), and jump straight into Practice vs. Bot or a Private Duel with zero login.
 - **Crisp Combat Feel & Authoritative 30 Hz Netcode** — Raw `ws` server simulation with deterministic combat rules, `100 ms` input buffer, `ATTACK_STARTUP` weapon telegraph glow, `200 ms` parry window, class × weapon weight/handling physics, one-shot input latching, client-side prediction, and bounded auto-reconnect.
@@ -18,9 +18,9 @@
 
 | Class | Character | HP / Stamina | Mobility | `[E]` Active Skill |
 | :--- | :--- | :---: | :---: | :--- |
-| **Duelist** *(Light)* | Maria | `160` / `135` | `1.16×` speed | **Phantom Step** (`7s` CD) — High-speed blink dash with `320 ms` i-frames |
+| **Duelist** *(Light)* | Maria | `185` / `135` | `1.16×` speed | **Phantom Step** (`7s` CD) — High-speed blink dash with `320 ms` i-frames |
 | **Vanguard** *(Medium)* | Paladin | `220` / `110` | `1.00×` speed | **Iron Counter** (`8s` CD) — `650 ms` fortified stance; negates next hit, `+25` stamina & `900 ms` stagger |
-| **Juggernaut** *(Heavy)* | Castle Guard | `300` / `95` | `0.86×` speed | **Unstoppable** (`10s` CD) — `1.6s` immunity to light hit-stun & `+15%` knockback |
+| **Juggernaut** *(Heavy)* | Castle Guard | `255` / `95` | `0.86×` speed | **Unstoppable** (`10s` CD) — `1.6s` immunity to light hit-stun & `+15%` knockback |
 
 ## 🗡️ Weapons
 
@@ -28,7 +28,7 @@
 | :--- | :--- | :--- |
 | **Sword & Shield** *(Balanced)* | Classic duelist | Fast slashes (`130 ms`), forearm-strapped kite-shield guard (`85%` block), tight `200 ms` parry window |
 | **Great Sword** *(Colossal Cleave)* | Two-handed powerhouse | Extended reach (`2.20 / 2.45 m`), brutal cleave damage, crushing guard-break pressure |
-| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach (`1.35 / 1.50 m`), blistering jab (`90 ms`) & uppercut tempo, lowest stamina cost |
+| **Iron Gauntlets** *(Hand-to-Hand)* | Agile brawler | Shortest reach (`1.48 / 1.62 m`), blistering jab (`90 ms`) & uppercut tempo, lowest stamina cost |
 | **Battle Axe** *(Shield-Breaker)* | Aggressive momentum | Strong chopping cleave (`18 / 31` dmg), heavy guard pressure, dedicated `ax_*` moveset |
 
 *Swap weapons between rounds in Practice & Online duels, and pick the AI bot's weapon (`Match Mine · Sword · Great Sword · Gauntlets · Battle Axe`).*

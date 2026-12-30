@@ -89,4 +89,25 @@ describe("AI practice bot", () => {
     }
     expect(botMovedOrAttacked).toBe(true);
   });
+
+  it("emits skill: true when class skill is off cooldown and conditions match", () => {
+    const bot = new AiPracticeBot("hard", 7);
+    const state = startMatch(createMatchState("human", "sword_shield", "bot", "sword_shield", "vanguard", "duelist"));
+    state.phase = "ACTIVE";
+    state.phaseTimerMs = 60_000;
+    state.fighters[0].x = 0;
+    state.fighters[0].z = 0;
+    state.fighters[1].x = 3.5;
+    state.fighters[1].z = 0;
+
+    let emittedSkill = false;
+    for (let i = 0; i < 20; i++) {
+      const botInput = bot.computeInput(state, "bot", FIXED_DT_MS);
+      if (botInput.skill) {
+        emittedSkill = true;
+        break;
+      }
+    }
+    expect(emittedSkill).toBe(true);
+  });
 });
